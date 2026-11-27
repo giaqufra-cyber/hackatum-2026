@@ -18,6 +18,28 @@ make dev         # http://localhost:5173  (API docs: http://localhost:8000/docs)
 
 Keys `1`–`4` switch views in the app: handy during the live pitch.
 
+## Windows (no `make`)
+
+Needs Node 20+, Python 3.10+, Git. Open two PowerShell windows inside the project folder:
+
+```powershell
+# Window 1: backend
+cd api
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
+
+```powershell
+# Window 2: frontend
+cd web
+npm install
+npm run dev        # open http://localhost:5173
+```
+
+If PowerShell blocks `Activate.ps1`: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
 ## Friday, after the challenge is picked
 
 1. **Brand**: change the 3 colors in `web/src/index.css` (`--color-brand`) and `PROJECT` / `TAGLINE` in `web/src/App.tsx`.
