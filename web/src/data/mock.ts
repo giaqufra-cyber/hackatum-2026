@@ -42,3 +42,18 @@ export const places: Place[] = [
 export const grid3d: number[][] = Array.from({ length: 6 }, (_, x) =>
   Array.from({ length: 6 }, (_, z) => 0.4 + Math.abs(Math.sin(x * 1.3 + z * 0.7)) * 2.6),
 )
+
+// Sample table for the Data tab ("Try sample data"): 30 days of orders across Munich districts.
+const districts = ['Maxvorstadt', 'Schwabing', 'Garching', 'Haidhausen', 'Sendling']
+const channels = ['App', 'Web', 'Store']
+export const sampleRows = Array.from({ length: 90 }, (_, i) => {
+  const day = Math.floor(i / 3)
+  const orders = Math.round(40 + 25 * Math.abs(Math.sin(i * 0.9)) + day)
+  return {
+    date: new Date(Date.UTC(2026, 10, 1 + day)).toISOString().slice(0, 10),
+    district: districts[(i * 7) % districts.length],
+    channel: channels[i % channels.length],
+    orders,
+    revenue: Math.round(orders * (18 + (i % 5) * 2.5) * 10) / 10,
+  }
+})

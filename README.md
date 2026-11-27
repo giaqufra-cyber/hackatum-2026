@@ -4,7 +4,7 @@ A working app skeleton so the team spends the 36 hours on the **idea**, not on s
 
 | Folder | What | Stack |
 | --- | --- | --- |
-| `web/` | Demo app: animated KPI dashboard, data-driven 3D scene, Munich map, AI assistant | React 19 + Vite + TypeScript, Tailwind 4, React Three Fiber, Recharts, Framer Motion, Leaflet |
+| `web/` | Demo app: animated KPI dashboard, data-driven 3D scene, Munich map, AI assistant, CSV/JSON data explorer | React 19 + Vite + TypeScript, Tailwind 4, React Three Fiber, Recharts, Framer Motion, Leaflet |
 | `api/` | Backend with mock data + LLM chat (Anthropic or OpenAI, offline fallback) | FastAPI, pandas |
 | `video/` | Demo video template: title, problem, screen recording, numbers, closing | Remotion (video in React) |
 | `docs/` | Pitch script, Devpost template, demo checklist | Markdown |
@@ -16,7 +16,7 @@ make install     # installs web, video and api
 make dev         # http://localhost:5173  (API docs: http://localhost:8000/docs)
 ```
 
-Keys `1`–`4` switch views in the app: handy during the live pitch.
+Keys `1`–`5` switch views in the app: handy during the live pitch. The **Data** tab (`5`) takes any CSV/JSON file by drag-and-drop and builds KPIs, charts and a sortable table, fully offline.
 
 ## Windows (no `make`)
 

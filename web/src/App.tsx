@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Boxes, LayoutDashboard, Map, MessageSquare } from 'lucide-react'
+import { Boxes, Database, LayoutDashboard, Map, MessageSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Assistant } from './pages/Assistant'
 import { Dashboard } from './pages/Dashboard'
+import { DataView } from './pages/DataView'
 import { MapView } from './pages/MapView'
 import { Scene } from './pages/Scene'
 
@@ -15,12 +16,13 @@ const tabs = [
   { id: 'scene', label: '3D view', icon: Boxes, el: <Scene /> },
   { id: 'map', label: 'Map', icon: Map, el: <MapView /> },
   { id: 'assistant', label: 'Assistant', icon: MessageSquare, el: <Assistant /> },
+  { id: 'data', label: 'Data', icon: Database, el: <DataView /> },
 ] as const
 
 export default function App() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('dashboard')
 
-  // Pitch shortcuts: keys 1-4 switch view without touching the mouse.
+  // Pitch shortcuts: keys 1-5 switch view without touching the mouse.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return
