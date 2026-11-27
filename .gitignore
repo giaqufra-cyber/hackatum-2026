@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+video/public/*.mp4
