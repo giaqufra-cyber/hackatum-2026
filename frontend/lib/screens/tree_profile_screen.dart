@@ -146,6 +146,61 @@ class TreeProfileScreen extends StatelessWidget {
                               left: 28,
                               right: 28,
                               top: 48,
+                              child: IgnorePointer(child: TreeChatBubble(chat: chat)),
+                            ),
+                            Positioned(
+                              right: 28,
+                              bottom: 74,
+                              child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
+                            ),
+                            // Show / hide the speech bubbles (top right; the weather
+                            // chip is top left).
+                            const Positioned(
+                              top: 8,
+                              right: 20,
+                              child: TreeChatBubbleToggle(),
+                            ),
+                            // The chat bar, at the bottom of the tree view.
+                            Positioned(
+                              left: 22,
+                              right: 22,
+                              bottom: 8,
+                              child: TreeChatInput(
+                                chat: chat,
+                                api: AuthScope.of(context).api,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  // While typing, make room for the tree and its answer.
+                  ValueListenableBuilder<bool>(
+                    valueListenable: chat?.typing ?? _notTyping,
+                    builder: (context, typing, _) => typing
+                        ? const SizedBox(height: 8)
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (t.backendId != null)
+                            TreeWeatherView(
+                              key: ValueKey('weather-${t.backendId}'),
+                              backendId: t.backendId!,
+                              lat: t.lat,
+                              lon: t.lon,
+                              fallback: illustration,
+                            )
+                          else
+                            illustration,
+                          if (chat != null) ...[
+                            // Below the weather chip, above the crown.
+                            Positioned(
+                              left: 28,
+                              right: 28,
+                              top: 48,
                               child: IgnorePointer(
                                 child: TreeChatBubble(chat: chat),
                               ),
@@ -166,6 +221,23 @@ class TreeProfileScreen extends StatelessWidget {
                                 chat: chat,
                                 api: AuthScope.of(context).api,
                               ),
+                            ),
+                          ),
+                        if (t.introduction?.trim().isNotEmpty ?? false) ...[
+                          const SizedBox(height: 8),
+                          _Introduction(
+                            key: ValueKey('intro-${t.id}'),
+                            text: t.introduction!.trim(),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        CommunityRow(tree: t),
+                        if (hanging.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          _HangingStrip(
+                            tree: t,
+                            gifts: hanging,
+                            onTap: () => _take(context),
                             ),
                           ],
                         ],
@@ -389,6 +461,43 @@ class TreeProfileScreen extends StatelessWidget {
             child: const Text('Leave'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The tree introducing itself (from the backend's `introduction`): three
+/// lines, tap to read all of it.
+class _Introduction extends StatefulWidget {
+  const _Introduction({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<_Introduction> createState() => _IntroductionState();
+}
+
+class _IntroductionState extends State<_Introduction> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: Text(
+          widget.text,
+          maxLines: _expanded ? null : 3,
+          overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 14,
+            height: 1.4,
+            fontStyle: FontStyle.italic,
+            color: RatschColors.ink,
+          ),
+        ),
       ),
     );
   }

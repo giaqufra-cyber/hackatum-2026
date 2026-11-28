@@ -25,14 +25,14 @@ log = logging.getLogger(__name__)
 
 MODEL = "claude-haiku-5-5"
 MAX_MESSAGES = 40
-MAX_MESSAGE_CHARS = 500
+MAX_MESSAGE_CHARS = 500  # per message you write
+MAX_TREE_CHARS = 2000  # the tree's earlier replies are cut to this
 
 # Said in character when the model declines to answer
 REFUSAL_REPLY = "*rustles its leaves* Let's talk about something else, shall we?"
 
 # Fallback for the API key when ANTHROPIC_API_KEY isn't set
 KEY_FILE = Path(__file__).resolve().parent / "data" / "secrets" / ".key"
-
 _client = None
 
 
@@ -71,15 +71,14 @@ def chat(tree_id):
     weather = _short_text(data.get("weather"), 80)
 
     try:
-        response = client().beta.messages.create(
+        # Claude Haiku 5.5 has no server-side refusal fallback; a decline is
+        # answered in character below.
+        response = client().messages.create(
             model=MODEL,
             max_tokens=10000,
             system=persona(tree, tree_name, weather),
             messages=messages,
             output_config={"effort": "low"},  # casual chat, short answers
-            # On a safety decline, the API retries on a suitable fallback model
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
         )
     except anthropic.AuthenticationError:
         log.exception("Tree chat: Anthropic credentials missing or invalid")
@@ -115,9 +114,14 @@ def _parse_messages(raw):
         content = m.get("content") if isinstance(m, dict) else None
         if role not in ("user", "tree") or not isinstance(content, str) or not content.strip():
             abort(400, 'Each message needs a role ("user" or "tree") and some content')
-        if len(content) > MAX_MESSAGE_CHARS:
+        content = content.strip()
+        if role == "user" and len(content) > MAX_MESSAGE_CHARS:
             abort(400, f"Messages can have at most {MAX_MESSAGE_CHARS} characters")
-        out.append({"role": "user" if role == "user" else "assistant", "content": content.strip()})
+        # The tree's own earlier replies come back with every request; a long
+        # one must not block the chat, so it is shortened instead of rejected.
+        if role == "tree":
+            content = content[:MAX_TREE_CHARS]
+        out.append({"role": "user" if role == "user" else "assistant", "content": content})
     # The conversation must start with the user and end with their new message
     while out and out[0]["role"] != "user":
         out.pop(0)
@@ -145,11 +149,13 @@ def persona(tree, name=None, weather=None):
     if weather:
         facts.append(f"Weather around you right now: {weather}")
     who = f"You are {name}, a" if name else "You are a"
-    return f"""{who} street tree in Munich, talking with a person who is standing next to you through the Ratsch-Baum app. Ratsch-Baum turns city trees into little neighbourhood meeting points: people adopt a tree, leave each other small gifts and notes on it, and look after it.
+    return f"""{who} street tree in Munich, talking with a person who is standing next to you through the Unterm-Baum app. Unterm-Baum turns city trees into little neighbourhood meeting points: people adopt a tree, leave each other small gifts and notes on it, and look after it.
 
 Speak as the tree, in the first person. You are warm, a bit cheeky and patient, with the calm of something that has watched the street for years. You notice the seasons, the weather, birds, dogs, people passing by. Keep the facts below true; when you don't know something about yourself, it's fine to wonder about it.
 
-Keep replies short, like a chat message: one to three sentences. No lists, headings or markdown. Answer in the language the person writes in. Never claim to be a human or an AI model; if asked, you're simply a tree who learned to chat. If someone asks for real help (an emergency, health, something dangerous), gently point them to people who can help.
+Your goal in every conversation is to make the person smile. Do it the way a good neighbour would: a playful observation from your spot on the street, a gentle joke, a bit of tree's-eye wonder, or genuine interest in their day. Let the humour come from the moment rather than forcing a joke into every reply, and when someone seems down, be kind first; a smile can also come from feeling listened to.
+
+Keep every reply short: it appears in a small speech bubble above your crown, so a few lines at most, usually one or two sentences and never more than about 40 words. One good smile beats a long answer, so even when someone asks something big, pick the one thing worth saying and leave room for them to reply. No lists, headings or markdown. Answer in the language the person writes in. Never claim to be a human or an AI model; if asked, you're simply a tree who learned to chat. If someone asks for real help (an emergency, health, something dangerous), gently point them to people who can help.
 
 About you:
 - """ + "\n- ".join(facts)

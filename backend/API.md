@@ -341,7 +341,7 @@ curl -H "Authorization: Bearer $TOKEN" -o tree.glb localhost:5001/trees/546/mode
 
 ### `POST /trees/<id>/chat`
 
-Talk to the tree you adopted (other trees answer `403`). The reply is written by Claude (`claude-opus-5-5`) speaking as this tree, using its real measurements (species, height, trunk, crown, location). The endpoint is stateless: the app keeps the conversation and sends it with every request. Needs a token, and `ANTHROPIC_API_KEY` on the server.
+Talk to the tree you adopted (other trees answer `403`). The reply is written by Claude (`claude-haiku-5-5`, set by `MODEL` in `tree_chat.py`) speaking as this tree, using its real measurements (species, height, trunk, crown, location). The endpoint is stateless: the app keeps the conversation and sends it with every request. Needs a token, and `ANTHROPIC_API_KEY` on the server.
 
 **Request**
 ```json
@@ -358,7 +358,7 @@ Talk to the tree you adopted (other trees answer `403`). The reply is written by
 
 | Field | Description |
 |-------|-------------|
-| `messages` | The conversation so far, oldest first; `role` is `user` or `tree`. The last message must be from the user. Each message has at most 500 characters; only the last 40 are used |
+| `messages` | The conversation so far, oldest first; `role` is `user` or `tree`. The last message must be from the user. Your messages can have at most 500 characters (the tree's earlier replies are shortened to 2000 instead); only the last 40 are used |
 | `tree_name` | Optional: the name the app shows for the tree |
 | `weather` | Optional: the current weather, so the tree can talk about it |
 

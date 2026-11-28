@@ -22,7 +22,7 @@ class FakeClient:
     def __init__(self, text="Servus! The sun feels lovely on my leaves.", stop_reason="end_turn"):
         self.calls = []
         self.text, self.stop_reason = text, stop_reason
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+        self.messages = SimpleNamespace(create=self.create)
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
@@ -73,7 +73,7 @@ class TreeChatTests(unittest.TestCase):
         self.assertIn("Tilia cordata", call["system"])
         self.assertIn("about 14 m", call["system"])
         self.assertIn("0° · Overcast", call["system"])
-        self.assertEqual(call["model"], "claude-opus-5-5")
+        self.assertEqual(call["model"], tree_chat.MODEL)
 
     def test_refusal_gets_an_in_character_reply(self):
         tree_chat._client = FakeClient(text="", stop_reason="refusal")
@@ -81,6 +81,14 @@ class TreeChatTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.json["refused"])
         self.assertEqual(res.json["reply"], tree_chat.REFUSAL_REPLY)
+
+    def test_long_tree_reply_does_not_block_the_chat(self):
+        res = self.chat([{"role": "user", "content": "Tell me everything"},
+                         {"role": "tree", "content": "Leaves! " * 400},
+                         {"role": "user", "content": "Wow"}])
+        self.assertEqual(res.status_code, 200)
+        sent = self.fake.calls[0]["messages"][1]["content"]
+        self.assertEqual(len(sent), tree_chat.MAX_TREE_CHARS)
 
     def test_bad_requests(self):
         self.assertEqual(self.chat([]).status_code, 400)

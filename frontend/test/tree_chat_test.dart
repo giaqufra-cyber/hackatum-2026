@@ -7,6 +7,7 @@ import 'package:frontend/data/auth.dart';
 import 'package:frontend/data/data_trees.dart';
 import 'package:frontend/data/store.dart';
 import 'package:frontend/screens/tree_profile_screen.dart';
+import 'package:frontend/widgets/tree_chat.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -27,6 +28,7 @@ void main() {
             'latitude': 48.149,
             'longitude': 11.569,
             'type': 'Tilia cordata',
+            'introduction': 'I have shaded this corner since the old tram ran.',
           }),
           200,
         );
@@ -60,8 +62,21 @@ void main() {
       ),
     );
     await tester.pump();
+    // It introduces itself under its name.
+    expect(
+      find.text('I have shaded this corner since the old tram ran.'),
+      findsOneWidget,
+    );
     // The tree greets you first, in the bubble.
     expect(find.textContaining(tree.name), findsWidgets);
+
+    // The chat (bubbles and field) can be hidden and shown again.
+    await tester.tap(find.byTooltip('Hide chat'));
+    await tester.pump();
+    expect(TreeChat.showBubbles.value, isFalse);
+    await tester.tap(find.byTooltip('Show chat'));
+    await tester.pump();
+    expect(TreeChat.showBubbles.value, isTrue);
 
     await tester.enterText(find.byType(TextField), 'Do you like rain?');
     await tester.tap(find.byTooltip('Send'));

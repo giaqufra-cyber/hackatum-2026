@@ -520,6 +520,7 @@ class RatschStore extends ChangeNotifier {
       thirsty: false,
       backendId: d.id,
       hasModel: d.hasModel,
+      introduction: d.introduction,
     );
     for (final s in shops) {
       if (haversineM(t.lat, t.lon, s.lat, s.lon) <= partnerRadiusM) {
