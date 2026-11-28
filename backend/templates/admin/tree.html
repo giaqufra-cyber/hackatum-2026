@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% block title %}Tree #{{ tree.id }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.trees') }}">← All trees</a></p>
+<h1>Tree #{{ tree.id }} {% if tree.tree_code %}<span class="muted">{{ tree.tree_code }}</span>{% endif %}</h1>
+
+<div class="card">
+  <form method="post" class="grid-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% for f in text_fields %}
+    <label for="{{ f }}">{{ f }}</label>
+    <input type="text" id="{{ f }}" name="{{ f }}" value="{{ tree[f] or '' }}">
+    {% endfor %}
+    {% for f in measurement_fields %}
+    <label for="{{ f }}">{{ f }}</label>
+    <input type="text" id="{{ f }}" name="{{ f }}" value="{{ tree[f] if tree[f] is not none }}" inputmode="decimal">
+    {% endfor %}
+    <span></span>
+    <div><button class="primary">Save</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <tr><th>Owner</th><td>{{ tree.owner.username if tree.owner else '—' }}</td></tr>
+    <tr><th>Crown profile</th><td>{% if tree.crown_profile %}{{ tree.crown_profile.heights_m | length }} height slices × {{ tree.crown_profile.azimuths_deg | length }} directions{% else %}—{% endif %}</td></tr>
+    <tr><th>3D model</th><td>{% if tree.model_path %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id) }}">{{ tree.model_path }}</a>{% else %}—{% endif %}</td></tr>
+  </table>
+</div>
+
+<form method="post" action="{{ url_for('admin.delete_tree', tree_id=tree.id) }}"
+      onsubmit="return confirm('Delete tree #{{ tree.id }}? This cannot be undone.')">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button class="danger">Delete tree</button>
+</form>
+{% endblock %}

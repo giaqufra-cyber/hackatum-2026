@@ -1,10 +1,13 @@
 import os
 
-from flask import Flask, abort, request
+import click
+from flask import Flask, abort, request, send_from_directory
 
+import admin
 import auth
-from auth import current_user, login_required
-from db import Tree, create_tree, db, trees_within
+from auth import current_user
+from db import Tree, User, create_tree, db, trees_within
+from importer import import_csv
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
@@ -12,8 +15,14 @@ app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
 )
 # Signs auth tokens. Set a real random value via env outside local development.
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-insecure-key")
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # admin panel session cookie
+# Where .glb tree models are stored; Tree.model_path is relative to this
+app.config["MODELS_DIR"] = os.environ.get("MODELS_DIR", os.path.join(app.root_path, "data"))
 db.init_app(app)
 app.register_blueprint(auth.bp)
+app.register_blueprint(admin.bp)
+# Every route requires a valid token unless decorated with @auth.public
+app.before_request(auth.require_login)
 
 with app.app_context():
     db.create_all()
@@ -44,49 +53,66 @@ def list_trees():
 @app.get("/trees/<int:tree_id>")
 def get_tree(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
-    return tree.to_dict(include_branches=True)
+    return tree.to_dict(include_profile=True)
+
+
+@app.get("/trees/<int:tree_id>/model")
+def get_tree_model(tree_id):
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    if tree.model_path is None:
+        abort(404, "This tree has no 3D model")
+    return send_from_directory(app.config["MODELS_DIR"], tree.model_path,
+                               mimetype="model/gltf-binary")
 
 
 @app.post("/trees")
-@login_required
 def add_tree():
     data = request.get_json()
     if not data or "type" not in data:
         abort(400, "JSON body with a 'type' field is required")
-    return create_tree(data, owner=current_user()).to_dict(include_branches=True), 201
+    return create_tree(data, owner=current_user()).to_dict(include_profile=True), 201
 
 
 @app.delete("/trees/<int:tree_id>")
-@login_required
 def delete_tree(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
-    if tree.owner_id != current_user().id:
+    user = current_user()
+    if tree.owner_id != user.id and not user.is_admin:
         abort(403, "You can only delete your own trees")
     db.session.delete(tree)
     db.session.commit()
     return "", 204
 
 
+@app.cli.command("import-csv")
+@click.argument("csv_path", type=click.Path(exists=True, dir_okay=False))
+def import_csv_command(csv_path):
+    """Import/update trees from a TreeML CSV and link .glb models in MODELS_DIR."""
+    created, updated, linked = import_csv(csv_path, app.config["MODELS_DIR"])
+    print(f"Imported trees: {created} new, {updated} updated, {linked} with a 3D model.")
+
+
+@app.cli.command("make-admin")
+@click.argument("username")
+def make_admin_command(username):
+    """Give a user admin rights, creating the user (with a password prompt) if needed."""
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        user = User(username=username)
+        user.set_password(click.prompt("Password", hide_input=True, confirmation_prompt=True))
+        db.session.add(user)
+    user.is_admin = True
+    db.session.commit()
+    print(f"'{username}' is now an admin. Sign in at /admin.")
+
+
 @app.cli.command("seed")
 def seed():
     """Insert a small example tree."""
-    create_tree({
-        "type": "oak",
-        "latitude": 48.2625,
-        "longitude": 11.6681,
-        "height": 6.0,
-        "branches": [{
-            "start": [0, 0, 0], "end": [0, 0, 3], "radius": 0.3,
-            "children": [
-                {"start": [0, 0, 3], "end": [1.5, 0, 4.5], "radius": 0.12},
-                {"start": [0, 0, 3], "end": [-1.2, 0.8, 4.8], "radius": 0.1,
-                 "children": [{"start": [-1.2, 0.8, 4.8], "end": [-1.6, 1.4, 5.6], "radius": 0.04}]},
-                {"start": [0, 0, 3], "end": [0, 0, 6], "radius": 0.15},
-            ],
-        }],
-    })
+    create_tree({"type": "Quercus robur", "latitude": 48.2625, "longitude": 11.6681,
+                 "height": 6.0, "dbh": 0.3})
     print("Seeded example tree.")
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=True, port=5001)
