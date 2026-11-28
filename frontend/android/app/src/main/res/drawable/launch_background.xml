@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Launch splash: the app logo full screen. The image is larger than phone screens and
-     centred unscaled (drawable-nodpi), so it is cropped like "cover"; the sky colour
+     centred unscaled (drawable-nodpi), so it is cropped like "cover"; the background colour
      fills in on very large screens. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/splash_sky" />
+    <item android:drawable="@color/splash_background" />
     <item>
         <bitmap
             android:gravity="center"

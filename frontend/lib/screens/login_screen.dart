@@ -1,9 +1,12 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
 import '../data/auth.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/splash.dart';
 
 /// Sign in or create an account (`POST /auth/login`, `POST /auth/register`).
 class LoginScreen extends StatefulWidget {
@@ -66,148 +69,183 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final auth = AuthScope.of(context);
     final error = _error ?? auth.restoreError;
+    // Wide screens: the form moves left, so the tree in the background stands
+    // free next to it instead of behind the text.
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width > size.height && size.width >= 720;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const _Logo(),
-                    const SizedBox(height: 20),
-                    Text(
-                      _register ? 'Join your neighbourhood' : 'Welcome back',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _register
-                          ? 'Create an account to adopt a tree and leave gifts.'
-                          : 'Sign in to see your tree and your neighbours.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 24),
-                    Panel(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          TextFormField(
-                            controller: _username,
-                            enabled: !_busy,
-                            autofillHints: const [AutofillHints.username],
-                            textInputAction: TextInputAction.next,
-                            decoration: _input(
-                              'Username',
-                              Icons.person_outline,
-                            ),
-                            onFieldSubmitted: (_) =>
-                                _passwordFocus.requestFocus(),
-                            validator: (v) => (v ?? '').trim().isEmpty
-                                ? 'Enter a username'
-                                : null,
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _password,
-                            focusNode: _passwordFocus,
-                            enabled: !_busy,
-                            obscureText: !_showPassword,
-                            autofillHints: [
-                              _register
-                                  ? AutofillHints.newPassword
-                                  : AutofillHints.password,
-                            ],
-                            textInputAction: TextInputAction.done,
-                            decoration: _input(
-                              'Password',
-                              Icons.lock_outline,
-                              helper: _register
-                                  ? 'At least $_minPasswordLength characters'
-                                  : null,
-                              suffix: IconButton(
-                                tooltip: _showPassword
-                                    ? 'Hide password'
-                                    : 'Show password',
-                                icon: Icon(
-                                  _showPassword
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 20,
-                                ),
-                                onPressed: () => setState(
-                                  () => _showPassword = !_showPassword,
-                                ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const LoginBackground(),
+          SafeArea(
+            child: Align(
+              alignment: wide ? const Alignment(-0.75, 0) : Alignment.center,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _Logo(),
+                        const SizedBox(height: 20),
+                        Text(
+                          _register
+                              ? 'Join your neighbourhood'
+                              : 'Welcome back',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _register
+                              ? 'Create an account to adopt a tree and leave gifts.'
+                              : 'Sign in to see your tree and your neighbours.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 24),
+                        // Frosted card, so the scene behind shows through softly
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                            child: Panel(
+                              padding: const EdgeInsets.all(16),
+                              color: RatschColors.card.withValues(alpha: 0.82),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  TextFormField(
+                                    controller: _username,
+                                    enabled: !_busy,
+                                    autofillHints: const [
+                                      AutofillHints.username,
+                                    ],
+                                    textInputAction: TextInputAction.next,
+                                    decoration: _input(
+                                      'Username',
+                                      Icons.person_outline,
+                                    ),
+                                    onFieldSubmitted: (_) =>
+                                        _passwordFocus.requestFocus(),
+                                    validator: (v) => (v ?? '').trim().isEmpty
+                                        ? 'Enter a username'
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _password,
+                                    focusNode: _passwordFocus,
+                                    enabled: !_busy,
+                                    obscureText: !_showPassword,
+                                    autofillHints: [
+                                      _register
+                                          ? AutofillHints.newPassword
+                                          : AutofillHints.password,
+                                    ],
+                                    textInputAction: TextInputAction.done,
+                                    decoration: _input(
+                                      'Password',
+                                      Icons.lock_outline,
+                                      helper: _register
+                                          ? 'At least $_minPasswordLength characters'
+                                          : null,
+                                      suffix: IconButton(
+                                        tooltip: _showPassword
+                                            ? 'Hide password'
+                                            : 'Show password',
+                                        icon: Icon(
+                                          _showPassword
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined,
+                                          size: 20,
+                                        ),
+                                        onPressed: () => setState(
+                                          () => _showPassword = !_showPassword,
+                                        ),
+                                      ),
+                                    ),
+                                    onFieldSubmitted: (_) => _submit(),
+                                    validator: (v) {
+                                      final value = v ?? '';
+                                      if (value.isEmpty) {
+                                        return 'Enter your password';
+                                      }
+                                      if (_register &&
+                                          value.length < _minPasswordLength) {
+                                        return 'Use at least $_minPasswordLength characters';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  if (error != null) ...[
+                                    const SizedBox(height: 12),
+                                    _ErrorBox(error),
+                                  ],
+                                  const SizedBox(height: 16),
+                                  FilledButton(
+                                    style: pillButton(),
+                                    onPressed: _busy ? null : _submit,
+                                    child: _busy
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.4,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : Text(
+                                            _register
+                                                ? 'Create account'
+                                                : 'Sign in',
+                                          ),
+                                  ),
+                                  // Inside the card, so they stay readable
+                                  // over the tree in the background
+                                  const SizedBox(height: 8),
+                                  TextButton(
+                                    onPressed: _busy ? null : _toggleMode,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: RatschColors.forest,
+                                    ),
+                                    child: Text(
+                                      _register
+                                          ? 'Already have an account? Sign in'
+                                          : 'New here? Create an account',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : auth.continueAsGuest,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: RatschColors.muted,
+                                    ),
+                                    child: const Text(
+                                      'Continue without account',
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            onFieldSubmitted: (_) => _submit(),
-                            validator: (v) {
-                              final value = v ?? '';
-                              if (value.isEmpty) return 'Enter your password';
-                              if (_register &&
-                                  value.length < _minPasswordLength) {
-                                return 'Use at least $_minPasswordLength characters';
-                              }
-                              return null;
-                            },
                           ),
-                          if (error != null) ...[
-                            const SizedBox(height: 12),
-                            _ErrorBox(error),
-                          ],
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            style: pillButton(),
-                            onPressed: _busy ? null : _submit,
-                            child: _busy
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    _register ? 'Create account' : 'Sign in',
-                                  ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: _busy ? null : _toggleMode,
-                      style: TextButton.styleFrom(
-                        foregroundColor: RatschColors.forest,
-                      ),
-                      child: Text(
-                        _register
-                            ? 'Already have an account? Sign in'
-                            : 'New here? Create an account',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _busy ? null : auth.continueAsGuest,
-                      style: TextButton.styleFrom(
-                        foregroundColor: RatschColors.muted,
-                      ),
-                      child: const Text('Continue without account'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

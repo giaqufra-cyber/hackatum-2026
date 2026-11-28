@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Invisible icon for the Android 12+ system splash: it then shows only the sky colour,
+<!-- Invisible icon for the Android 12+ system splash: it then shows only the background colour,
      and Flutter's full-screen logo (widgets/splash.dart) follows right after. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="@android:color/transparent" />
