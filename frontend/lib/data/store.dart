@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'data_trees.dart';
 import 'geo.dart';
 import 'models.dart';
 
@@ -9,9 +10,13 @@ import 'models.dart';
 /// endpoint proposed in BACKEND_PROPOSAL.md, so it can be swapped for HTTP
 /// calls later without touching the screens.
 class RatschStore extends ChangeNotifier {
-  RatschStore({this.simulateGps = true, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now {
+  RatschStore({
+    this.simulateGps = true,
+    DateTime Function()? clock,
+    this.remote,
+  }) : _clock = clock ?? DateTime.now {
     _seed();
+    remote?.addListener(notifyListeners); // a map tile arrived
   }
 
   /// Rules from the brief.
@@ -172,20 +177,115 @@ class RatschStore extends ChangeNotifier {
 
   bool inReach(RatschTree t) => distanceToM(t) <= reachM;
 
+  /// Real trees from the backend, loaded per visible map area. Null (or not
+  /// logged in) → the map shows the mock trees instead.
+  final DataTreeStore? remote;
+
+  /// Backend trees converted to [RatschTree]s, by backend id.
+  final Map<int, RatschTree> _remoteTrees = {};
+
+  /// Whether the map shows backend trees (needs a login).
+  bool get usesRemote => remote != null && remote!.api.token != null;
+
+  /// The trees the map works with: loaded backend trees when logged in,
+  /// otherwise the mock trees.
+  List<RatschTree> get mapTrees =>
+      usesRemote ? _remoteTrees.values.toList() : trees;
+
   /// Trees inside a lat/lon box (what the map shows).
   ///
-  /// Backend: `GET /ratsch-trees?bbox=west,south,east,north`. Today this just
-  /// filters the in-memory mock list.
+  /// Logged in: `GET /trees?south=…&west=…&north=…&east=…`, fetched tile by
+  /// tile as the map moves (safe to call from `build`, the store notifies once
+  /// a tile arrives). Guest: filters the in-memory mock list.
   List<RatschTree> treesInBox({
     required double south,
     required double west,
     required double north,
     required double east,
-  }) => [
-    for (final t in trees)
-      if (t.lat >= south && t.lat <= north && t.lon >= west && t.lon <= east)
-        t,
+  }) {
+    if (!usesRemote) {
+      return [
+        for (final t in trees)
+          if (t.lat >= south && t.lat <= north && t.lon >= west && t.lon <= east)
+            t,
+      ];
+    }
+    remote!.request(south: south, west: west, north: north, east: east);
+    return [
+      for (final d in remote!.treesInBox(
+        south: south,
+        west: west,
+        north: north,
+        east: east,
+      ))
+        _remoteTrees[d.id] ??= _fromData(d),
+    ];
+  }
+
+  /// Turns a measured backend tree into a map tree (and registers it, so
+  /// [tree] and the profile screen work with its id).
+  RatschTree _fromData(DataTree d) {
+    final latin = d.type ?? 'unidentified';
+    final t = RatschTree(
+      id: 'T-${d.id}',
+      name: _treeNames[d.id % _treeNames.length],
+      species: _commonName(latin),
+      latin: latin,
+      lat: d.lat,
+      lon: d.lon,
+      district: nearestDistrict(d.lat, d.lon),
+      // Rough rule of thumb for city trees: ~1 year per cm of trunk diameter.
+      ageYears: d.dbhM == null ? 0 : (d.dbhM! * 100).round().clamp(5, 400),
+      heightM: d.heightM?.round() ?? 0,
+      communitySize: 0,
+      baseOrnaments: 0,
+      thirsty: false,
+    );
+    for (final s in shops) {
+      if (haversineM(t.lat, t.lon, s.lat, s.lon) <= partnerRadiusM) {
+        t.shopIds.add(s.id);
+      }
+    }
+    _byId[t.id] = t;
+    return t;
+  }
+
+  static const _treeNames = [
+    'Vroni', 'Sepp', 'Resi', 'Wastl', 'Kathi', 'Gustl', 'Burgi', 'Hias',
+    'Loisl', 'Zenzi', 'Toni', 'Leni', 'Xaver', 'Wiggerl', 'Fanny',
+    'Schorsch', 'Moni', 'Beni', 'Rosl', 'Ferdl', 'Gretl', 'Quirin', 'Hanni',
+    'Lorenz', 'Traudl', 'Maxl', 'Afra', 'Bartl', 'Kreszenz', 'Vinzenz',
+    'Walburga', 'Gori',
   ];
+
+  static String _commonName(String latin) {
+    const byGenus = {
+      'Tilia': 'Linden',
+      'Acer': 'Maple',
+      'Platanus': 'Plane',
+      'Robinia': 'Robinia',
+      'Populus': 'Poplar',
+      'Aesculus': 'Chestnut',
+      'Corylus': 'Hazel',
+      'Fraxinus': 'Ash',
+      'Prunus': 'Cherry',
+      'Carpinus': 'Hornbeam',
+      'Quercus': 'Oak',
+      'Fagus': 'Beech',
+      'Betula': 'Birch',
+      'Sorbus': 'Rowan',
+      'Ulmus': 'Elm',
+      'Pinus': 'Pine',
+      'Gleditsia': 'Honey locust',
+      'Ginkgo': 'Ginkgo',
+      'Malus': 'Apple',
+      'Pyrus': 'Pear',
+      'Salix': 'Willow',
+      'Alnus': 'Alder',
+      'Celtis': 'Hackberry',
+    };
+    return byGenus[latin.split(' ').first] ?? 'Tree';
+  }
 
   /// Moves the user. Real GPS updates (e.g. the `geolocator` package) and the
   /// demo "walk here" both go through this.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'data/auth.dart';
+import 'data/data_trees.dart';
 import 'data/store.dart';
 import 'screens/login_screen.dart';
 import 'screens/map_screen.dart';
@@ -11,7 +12,11 @@ import 'theme.dart';
 import 'widgets/bottom_nav.dart';
 
 void main() {
-  runApp(RatschApp(store: RatschStore(), auth: AuthStore()..restore()));
+  final auth = AuthStore()..restore();
+  // Logged in, the map shows the real trees from the backend (loaded per
+  // visible area); as guest it shows the mock trees.
+  final store = RatschStore(remote: DataTreeStore(auth.api));
+  runApp(RatschApp(store: store, auth: auth));
 }
 
 class RatschApp extends StatelessWidget {

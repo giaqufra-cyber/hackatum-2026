@@ -59,6 +59,15 @@ def list_trees():
         return [{**t.to_dict(), "distance_m": round(d, 1)}
                 for t, d in trees_within(lat, lon, radius, query)]
 
+    # Optional bounding box (what a map shows): /trees?south=48.14&west=11.55&north=48.15&east=11.57
+    box = [request.args.get(k, type=float) for k in ("south", "west", "north", "east")]
+    if any(v is not None for v in box):
+        if None in box:
+            abort(400, "A bounding box needs all of south, west, north and east")
+        south, west, north, east = box
+        query = query.filter(Tree.latitude.between(south, north),
+                             Tree.longitude.between(west, east))
+
     return [t.to_dict() for t in query.all()]
 
 

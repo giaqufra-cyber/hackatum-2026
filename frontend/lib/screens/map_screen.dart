@@ -102,9 +102,11 @@ class _MapScreenState extends State<MapScreen>
   }
 
   static RatschTree _nearest(RatschStore store) {
-    var best = store.trees.first;
+    // Backend trees arrive tile by tile; until then fall back to the mock ones.
+    final candidates = store.mapTrees.isEmpty ? store.trees : store.mapTrees;
+    var best = candidates.first;
     var bestD = double.infinity;
-    for (final t in store.trees) {
+    for (final t in candidates) {
       final d = store.distanceToM(t);
       if (d < bestD) {
         bestD = d;
@@ -140,7 +142,7 @@ class _MapScreenState extends State<MapScreen>
                 AnimatedBuilder(
                   animation: _reveal,
                   builder: (context, _) => _CountBanner(
-                    count: (store.trees.length * _reveal.value).round(),
+                    count: (store.mapTrees.length * _reveal.value).round(),
                     nearestM: store.distanceToM(nearest),
                   ),
                 ),

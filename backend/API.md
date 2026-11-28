@@ -152,8 +152,11 @@ List trees, without `crown_profile` (about 3,700 trees, so this response is roug
 | `lat`    | float  | Centre latitude for a radius search                      |
 | `lon`    | float  | Centre longitude for a radius search                     |
 | `radius` | float  | Search radius in metres                                  |
+| `south`, `west`, `north`, `east` | float | Bounding box in WGS84 degrees (what a map shows) |
 
 A radius search runs only when `lat`, `lon` **and** `radius` are all given. Results then include `distance_m` and are sorted nearest first. Trees without coordinates never appear in radius results. `type` can be combined with a radius search.
+
+A bounding-box search needs all four of `south`, `west`, `north`, `east` (otherwise `400`) and returns the trees inside the box, edges included. Use it to load only the visible part of a map instead of all trees. It can be combined with `type`; it is ignored when a radius search is given.
 
 **Examples**
 
@@ -162,6 +165,7 @@ GET /trees
 GET /trees?type=Acer%20platanoides
 GET /trees?lat=48.2625&lon=11.6681&radius=500
 GET /trees?lat=48.2625&lon=11.6681&radius=500&type=Acer%20platanoides
+GET /trees?south=48.14&west=11.55&north=48.15&east=11.57
 ```
 
 **Response `200`**

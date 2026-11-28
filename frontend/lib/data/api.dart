@@ -62,6 +62,26 @@ class ApiClient {
     return ApiUser.fromJson(json as Map<String, dynamic>);
   }
 
+  /// `GET /trees?south=…&west=…&north=…&east=…` → raw tree JSON objects
+  /// inside the box. Needs a token.
+  Future<List<Map<String, dynamic>>> treesInBox({
+    required double south,
+    required double west,
+    required double north,
+    required double east,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'south': '$south',
+        'west': '$west',
+        'north': '$north',
+        'east': '$east',
+      },
+    ).query;
+    final json = await _send('GET', '/trees?$query') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
   Future<(String, ApiUser)> _authRequest(
     String path,
     String username,
