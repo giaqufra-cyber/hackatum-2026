@@ -132,8 +132,11 @@ class ApiClient {
   }
 
   /// `GET /trees/<id>/messages` → the tree's message wall, newest first.
-  Future<List<Map<String, dynamic>>> treeMessages(int id) async {
-    final json = await _send('GET', '/trees/$id/messages') as List<dynamic>;
+  /// With [afterId] only the messages newer than that message id (polling).
+  Future<List<Map<String, dynamic>>> treeMessages(int id, {int? afterId}) async {
+    final query = afterId == null ? '' : '?after_id=$afterId';
+    final json =
+        await _send('GET', '/trees/$id/messages$query') as List<dynamic>;
     return json.cast<Map<String, dynamic>>();
   }
 

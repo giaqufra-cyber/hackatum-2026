@@ -33,9 +33,17 @@ def create_message(tree_id):
 @bp.get("/trees/<int:tree_id>/messages")
 def list_messages(tree_id):
     db.session.get(Tree, tree_id) or abort(404)
-    messages = (Message.query.options(joinedload(Message.author))
-                .filter_by(tree_id=tree_id)
-                .order_by(Message.created_at.desc(), Message.id.desc()).all())
+    query = Message.query.options(joinedload(Message.author)).filter_by(tree_id=tree_id)
+    # ?after_id=<id>: only messages newer than the newest one the client has
+    # (cheap polling for "are there new messages on this wall?").
+    raw_after = request.args.get("after_id")
+    if raw_after is not None:
+        try:
+            after_id = int(raw_after)
+        except ValueError:
+            abort(400, "after_id must be an integer")
+        query = query.filter(Message.id > after_id)
+    messages = query.order_by(Message.created_at.desc(), Message.id.desc()).all()
     return [message.to_dict() for message in messages]
 
 

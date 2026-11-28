@@ -63,6 +63,18 @@ class MessageTests(unittest.TestCase):
         self.assertEqual([m["id"] for m in result.json], [second.json["id"], first.json["id"]])
         self.assertEqual([m["author_username"] for m in result.json], ["bob", "alice"])
 
+    def test_list_only_newer_messages(self):
+        first = self.create("One").json["id"]
+        second = self.create("Two", user="bob").json["id"]
+        third = self.create("Three").json["id"]
+        url = f"/trees/{self.tree_id}/messages"
+        newer = self.client.get(url, query_string={"after_id": first}, headers=self.headers())
+        self.assertEqual([m["id"] for m in newer.json], [third, second])
+        none = self.client.get(url, query_string={"after_id": third}, headers=self.headers())
+        self.assertEqual(none.json, [])
+        bad = self.client.get(url, query_string={"after_id": "x"}, headers=self.headers())
+        self.assertEqual(bad.status_code, 400)
+
     def test_only_adopters_can_write(self):
         response = self.create(user="admin")
         self.assertEqual(response.status_code, 403)

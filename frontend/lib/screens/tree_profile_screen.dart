@@ -179,9 +179,13 @@ class TreeProfileScreen extends StatelessWidget {
                                   ? 'Leave a message for ${t.name}'
                                   : 'Message wall',
                               onPressed: () => _openWall(context),
-                              icon: const Icon(
-                                Icons.forum_outlined,
-                                color: RatschColors.forest,
+                              icon: Badge.count(
+                                count: store.newWallCount(t.id),
+                                isLabelVisible: store.newWallCount(t.id) > 0,
+                                child: const Icon(
+                                  Icons.forum_outlined,
+                                  color: RatschColors.forest,
+                                ),
                               ),
                             ),
                             IconButton(
@@ -211,6 +215,14 @@ class TreeProfileScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         CommunityRow(tree: t),
+                        if (hanging.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          _HangingStrip(
+                            tree: t,
+                            gifts: hanging,
+                            onTap: () => _take(context),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         Row(
                           children: [
@@ -405,6 +417,106 @@ class MyTreeScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// What is hanging on the tree right now: one chip per prepaid thing, with
+/// its shop and age. Tapping one opens the Take flow.
+class _HangingStrip extends StatelessWidget {
+  const _HangingStrip({
+    required this.tree,
+    required this.gifts,
+    required this.onTap,
+  });
+
+  final RatschTree tree;
+  final List<Gift> gifts;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Hanging on ${tree.name}',
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 52,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: gifts.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final g = gifts[i];
+              final shop = g.shopId == null ? null : store.shop(g.shopId!);
+              return Semantics(
+                button: true,
+                excludeSemantics: true,
+                label:
+                    'Hanging ${g.item!.label} from '
+                    '${shop?.name ?? 'a partner shop'}',
+                child: Material(
+                  color: GiftTier.thing.color.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onTap,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: GiftTier.thing.color.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(g.item!.icon, color: GiftTier.thing.color),
+                          const SizedBox(width: 8),
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                g.item!.label,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
+                                child: Text(
+                                  '${shop?.name ?? 'Partner shop'} · '
+                                  '${timeAgo(g.createdAt, store.now)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: RatschColors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -339,7 +340,103 @@ class RatschStore extends ChangeNotifier {
     if (!hasRemoteWall(t)) return;
     final json = await remote!.api.treeMessages(t.backendId!);
     _wall[treeId] = [for (final m in json) WallPost.fromJson(treeId, m)];
+    _wallLoaded.add(treeId);
     notifyListeners();
+  }
+
+  /// Backend walls fetched completely at least once.
+  final Set<String> _wallLoaded = {};
+
+  /// Newest backend message id per tree that you have seen on its wall.
+  final Map<String, int> _wallSeenId = {};
+
+  int _newestWallId(String treeId) {
+    var newest = 0;
+    for (final p in _wall[treeId] ?? const <WallPost>[]) {
+      if ((p.backendId ?? 0) > newest) newest = p.backendId!;
+    }
+    return newest;
+  }
+
+  /// Backend messages on [treeId]'s wall you haven't seen yet (found by
+  /// [checkWall] / [checkNearbyWalls]). Your own posts never count.
+  int newWallCount(String treeId) {
+    final seen = _wallSeenId[treeId] ?? 0;
+    return (_wall[treeId] ?? const <WallPost>[])
+        .where((p) => (p.backendId ?? 0) > seen)
+        .length;
+  }
+
+  /// The wall is on screen: everything on it counts as seen.
+  void markWallSeen(String treeId) {
+    final newest = _newestWallId(treeId);
+    if ((_wallSeenId[treeId] ?? 0) >= newest) return;
+    _wallSeenId[treeId] = newest;
+    notifyListeners();
+  }
+
+  /// Checks a backend tree's wall for new messages: the whole wall the first
+  /// time, afterwards only messages newer than the newest one we have
+  /// (`GET /trees/<id>/messages?after_id=…`). Returns how many arrived.
+  /// Throws [ApiException] on failure.
+  Future<int> checkWall(String treeId) async {
+    final t = tree(treeId);
+    if (!hasRemoteWall(t)) return 0;
+    if (!_wallLoaded.contains(treeId)) {
+      final before = _newestWallId(treeId);
+      await loadWall(treeId);
+      return _wall[treeId]!.where((p) => (p.backendId ?? 0) > before).length;
+    }
+    final json = await remote!.api.treeMessages(
+      t.backendId!,
+      afterId: _newestWallId(treeId),
+    );
+    if (json.isEmpty) return 0;
+    final list = _wall.putIfAbsent(treeId, () => []);
+    for (final m in json) {
+      final post = WallPost.fromJson(treeId, m);
+      if (!list.any((p) => p.backendId == post.backendId)) list.add(post);
+    }
+    notifyListeners();
+    return json.length;
+  }
+
+  /// Backend trees you stand at right now (within [reachM]).
+  List<RatschTree> get treesInReach => [
+    if (usesRemote)
+      for (final t in _remoteTrees.values)
+        if (inReach(t)) t,
+  ];
+
+  /// Checks the walls of all trees you stand at for new messages (errors are
+  /// ignored: offline, try again next time). Returns how many arrived.
+  Future<int> checkNearbyWalls() async {
+    var arrived = 0;
+    for (final t in treesInReach) {
+      try {
+        arrived += await checkWall(t.id);
+      } on ApiException {
+        // offline: keep what we have
+      }
+    }
+    return arrived;
+  }
+
+  Timer? _wallWatch;
+
+  /// Polls the walls of the trees you stand at every [interval] (see
+  /// [checkNearbyWalls]); [newWallCount] then shows what is new. Started by
+  /// the app, not in tests.
+  void watchNearbyWalls({Duration interval = const Duration(seconds: 15)}) {
+    _wallWatch?.cancel();
+    _wallWatch = Timer.periodic(interval, (_) => checkNearbyWalls());
+    checkNearbyWalls();
+  }
+
+  @override
+  void dispose() {
+    _wallWatch?.cancel();
+    super.dispose();
   }
 
   double distanceToM(RatschTree t) =>
@@ -563,11 +660,16 @@ class RatschStore extends ChangeNotifier {
   /// Moves the user. Real GPS updates ([updateGps]) and the demo
   /// "walk here" both go through this.
   void moveUser(LatLon p) {
+    final before = _wallWatch == null ? null : treesInReach.toSet();
     userLocation = LatLon(
       p.lat.clamp(munichSouth, munichNorth),
       p.lon.clamp(munichWest, munichEast),
     );
     notifyListeners();
+    // Just arrived at a tree: check its wall right away, not at the next poll.
+    if (before != null && !before.containsAll(treesInReach)) {
+      checkNearbyWalls();
+    }
   }
 
   RatschTree? get adoptedTree =>
@@ -890,7 +992,13 @@ class RatschStore extends ChangeNotifier {
     if (hasRemoteWall(t)) {
       final json = await remote!.api.postTreeMessage(t.backendId!, text.trim());
       final post = WallPost.fromJson(treeId, json);
-      _wall.putIfAbsent(treeId, () => []).add(post);
+      final allSeen = newWallCount(treeId) == 0;
+      final list = _wall.putIfAbsent(treeId, () => []);
+      // A poll may have fetched it already.
+      list.removeWhere((p) => p.backendId == post.backendId);
+      list.add(post);
+      // Your own post is not "new" for you.
+      if (allSeen) _wallSeenId[treeId] = _newestWallId(treeId);
       notifyListeners();
       return post;
     }

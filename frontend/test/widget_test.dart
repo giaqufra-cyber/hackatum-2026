@@ -167,6 +167,26 @@ void main() {
     await _tap(tester, find.text('Back to Stina'));
   });
 
+  testWidgets('Tree profile lists what is hanging', (tester) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    await store.adopt(store.demoTree.id);
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('My tree'));
+    expect(find.text('Hanging on Stina'), findsOneWidget);
+    final brezn = find.bySemanticsLabel(RegExp('^Hanging Brezn from '));
+    final coffee = find.bySemanticsLabel(RegExp('^Hanging Coffee from '));
+    expect(brezn, findsOneWidget);
+    expect(coffee, findsOneWidget);
+    expect(find.text('Take a gift (2)'), findsOneWidget);
+
+    // Tapping an item opens the Take flow.
+    await _tap(tester, coffee);
+    expect(find.text('Take a gift from Stina'), findsOneWidget);
+  });
+
   testWidgets('Demo: take a gift', (tester) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);

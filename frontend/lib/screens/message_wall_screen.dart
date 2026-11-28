@@ -104,6 +104,12 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
     final store = RatschScope.of(context);
     final t = store.tree(widget.treeId);
     final posts = store.wallFor(t.id);
+    // New messages (from the nearby-wall check or a refresh) are seen now.
+    if (store.newWallCount(t.id) > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) store.markWallSeen(t.id);
+      });
+    }
     final canPost = store.canPostOnWall(t);
     final remoteWall = store.hasRemoteWall(t);
     final user = AuthScope.of(context).user;

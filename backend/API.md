@@ -389,7 +389,7 @@ Errors: `400` invalid content or JSON · `401` missing or invalid token · `403`
 
 ### `GET /trees/<id>/messages`
 
-Returns `200` and an array of messages in the same shape, newest first, or `[]` if none exist. Errors: `401` missing or invalid token · `404` tree not found.
+Returns `200` and an array of messages in the same shape, newest first, or `[]` if none exist. Optional query parameter `after_id=<message id>` returns only messages with a larger id (the app polls this while you stand at a tree to check for new messages). Errors: `400` `after_id` is not an integer · `401` missing or invalid token · `404` tree not found.
 
 ### `DELETE /messages/<id>`
 
