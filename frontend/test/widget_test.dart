@@ -180,7 +180,13 @@ void main() {
     final coffee = find.bySemanticsLabel(RegExp('^Hanging Coffee from '));
     expect(brezn, findsOneWidget);
     expect(coffee, findsOneWidget);
-    expect(find.text('Take a gift (2)'), findsOneWidget);
+    // Notes hang on the tree too and count towards the button.
+    final notes = store.notesFor(store.demoTree.id);
+    expect(notes, isNotEmpty);
+    expect(
+      find.text("See what's hanging (${2 + notes.length})"),
+      findsOneWidget,
+    );
 
     // Tapping an item opens the Take flow.
     await _tap(tester, coffee);
@@ -195,7 +201,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.text('My tree'));
-    await _tap(tester, find.textContaining('Take a gift'));
+    await _tap(tester, find.textContaining("See what's hanging"));
     await _tap(tester, find.text("Demo: I'm under the tree"));
     await _tap(tester, find.text('Coffee'));
     await _tap(tester, find.text('Take it & read the note'));

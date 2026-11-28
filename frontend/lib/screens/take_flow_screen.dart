@@ -71,6 +71,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
   Widget _chooser(RatschStore store, RatschTree t) {
     final cooldown = store.claimCooldownLeft;
     final hanging = store.hangingFor(t.id);
+    final notes = store.notesFor(t.id);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
@@ -123,8 +124,10 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
           SectionHeader('Hanging on ${t.name}', icon: Icons.redeem),
           const SizedBox(height: 8),
           if (hanging.isEmpty)
-            const Text(
-              'Someone was faster — nothing is hanging right now.',
+            Text(
+              notes.isEmpty
+                  ? 'Someone was faster — nothing is hanging right now.'
+                  : 'No prepaid gifts right now — but there are notes below.',
               style: TextStyle(color: RatschColors.muted),
             ),
           for (final g in hanging) ...[
@@ -153,7 +156,68 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             style: pillButton(background: GiftTier.thing.color),
           ),
         ],
+        if (notes.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          SectionHeader('Notes on ${t.name}', icon: GiftTier.words.icon),
+          const SizedBox(height: 8),
+          for (final g in notes) ...[
+            _NoteCard(gift: g, now: store.now),
+            const SizedBox(height: 8),
+          ],
+        ],
       ],
+    );
+  }
+}
+
+/// A note hanging on the tree: anyone can read it, it stays for the next one.
+class _NoteCard extends StatelessWidget {
+  const _NoteCard({required this.gift, required this.now});
+  final Gift gift;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: RatschColors.sandDark),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Avatar(gift.author, size: 24),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  gift.author,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                timeAgo(gift.createdAt, now),
+                style: const TextStyle(fontSize: 11, color: RatschColors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '“${gift.note}”',
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.4,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
@@ -82,7 +84,8 @@ class TreeProfileScreen extends StatelessWidget {
     final store = RatschScope.of(context);
     final t = store.tree(treeId);
     final adopted = store.adoptedTreeId == t.id;
-    final hanging = store.hangingFor(t.id);
+    // Prepaid things first, then the notes everyone can read.
+    final hanging = [...store.hangingFor(t.id), ...store.notesFor(t.id)];
     final illustration = TreeIllustration(
       key: ValueKey('tree-${t.id}-${store.ornaments(t)}'),
       ornamentColors: store.ornamentColors(t),
@@ -92,178 +95,182 @@ class TreeProfileScreen extends StatelessWidget {
     // chat needs a login).
     final chat = adopted && t.backendId != null ? TreeChat.of(t) : null;
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Row(
-              children: [
-                if (onClose != null)
-                  CircleIconButton(
-                    icon: Icons.close,
-                    tooltip: 'Close',
-                    onTap: onClose,
-                  ),
-                const Spacer(),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (t.backendId != null)
-                  TreeWeatherView(
-                    key: ValueKey('weather-${t.backendId}'),
-                    backendId: t.backendId!,
-                    lat: t.lat,
-                    lon: t.lon,
-                    fallback: illustration,
-                  )
-                else
-                  illustration,
-                if (chat != null) ...[
-                  // Below the weather chip, above the crown.
-                  Positioned(
-                    left: 28,
-                    right: 28,
-                    top: 48,
-                    child: IgnorePointer(child: TreeChatBubble(chat: chat)),
-                  ),
-                  Positioned(
-                    right: 28,
-                    bottom: 84,
-                    child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
-                  ),
-                  // The chat bar, at the bottom of the tree view.
-                  Positioned(
-                    left: 22,
-                    right: 22,
-                    bottom: 8,
-                    child: TreeChatInput(
-                      chat: chat,
-                      api: AuthScope.of(context).api,
+    return _GiftPoller(
+      key: ValueKey('gifts-${t.id}'),
+      treeId: t.id,
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Row(
+                children: [
+                  if (onClose != null)
+                    CircleIconButton(
+                      icon: Icons.close,
+                      tooltip: 'Close',
+                      onTap: onClose,
                     ),
-                  ),
+                  const Spacer(),
                 ],
-              ],
+              ),
             ),
-          ),
-          // While typing, make room for the tree and its answer.
-          ValueListenableBuilder<bool>(
-            valueListenable: chat?.typing ?? _notTyping,
-            builder: (context, typing, _) => typing
-                ? const SizedBox(height: 8)
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                t.title,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.1,
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (t.backendId != null)
+                    TreeWeatherView(
+                      key: ValueKey('weather-${t.backendId}'),
+                      backendId: t.backendId!,
+                      lat: t.lat,
+                      lon: t.lon,
+                      fallback: illustration,
+                    )
+                  else
+                    illustration,
+                  if (chat != null) ...[
+                    // Below the weather chip, above the crown.
+                    Positioned(
+                      left: 28,
+                      right: 28,
+                      top: 48,
+                      child: IgnorePointer(child: TreeChatBubble(chat: chat)),
+                    ),
+                    Positioned(
+                      right: 28,
+                      bottom: 84,
+                      child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
+                    ),
+                    // The chat bar, at the bottom of the tree view.
+                    Positioned(
+                      left: 22,
+                      right: 22,
+                      bottom: 8,
+                      child: TreeChatInput(
+                        chat: chat,
+                        api: AuthScope.of(context).api,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            // While typing, make room for the tree and its answer.
+            ValueListenableBuilder<bool>(
+              valueListenable: chat?.typing ?? _notTyping,
+              builder: (context, typing, _) => typing
+                  ? const SizedBox(height: 8)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  t.title,
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.1,
+                                  ),
                                 ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: adopted
-                                  ? 'Leave a message for ${t.name}'
-                                  : 'Message wall',
-                              onPressed: () => _openWall(context),
-                              icon: Badge.count(
-                                count: store.newWallCount(t.id),
-                                isLabelVisible: store.newWallCount(t.id) > 0,
-                                child: const Icon(
-                                  Icons.forum_outlined,
-                                  color: RatschColors.forest,
+                              IconButton(
+                                tooltip: adopted
+                                    ? 'Leave a message for ${t.name}'
+                                    : 'Message wall',
+                                onPressed: () => _openWall(context),
+                                icon: Badge.count(
+                                  count: store.newWallCount(t.id),
+                                  isLabelVisible: store.newWallCount(t.id) > 0,
+                                  child: const Icon(
+                                    Icons.forum_outlined,
+                                    color: RatschColors.forest,
+                                  ),
                                 ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: adopted ? 'Leave ${t.name}' : 'Adopt',
-                              onPressed: () => adopted
-                                  ? _confirmLeave(context, store, t)
-                                  : _confirmAdopt(context, store, t),
-                              icon: Icon(
-                                adopted
-                                    ? Icons.favorite
-                                    : Icons.favorite_border,
-                                color: adopted
-                                    ? const Color(0xFFC0504D)
-                                    : RatschColors.forest,
+                              IconButton(
+                                tooltip: adopted ? 'Leave ${t.name}' : 'Adopt',
+                                onPressed: () => adopted
+                                    ? _confirmLeave(context, store, t)
+                                    : _confirmAdopt(context, store, t),
+                                icon: Icon(
+                                  adopted
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  color: adopted
+                                      ? const Color(0xFFC0504D)
+                                      : RatschColors.forest,
+                                ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
+                            '${t.place ?? t.district}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: RatschColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          CommunityRow(tree: t),
+                          if (hanging.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            _HangingStrip(
+                              tree: t,
+                              gifts: hanging,
+                              onTap: () => _take(context),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
-                          '${t.place ?? t.district}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: RatschColors.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        CommunityRow(tree: t),
-                        if (hanging.isNotEmpty) ...[
                           const SizedBox(height: 10),
-                          _HangingStrip(
-                            tree: t,
-                            gifts: hanging,
-                            onTap: () => _take(context),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton(
+                                  onPressed: () => _give(context),
+                                  style: pillButton(),
+                                  child: const Text('Give'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: hanging.isEmpty
+                                      ? null
+                                      : () => _take(context),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: RatschColors.forest,
+                                    side: const BorderSide(
+                                      color: RatschColors.line,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                    minimumSize: const Size.fromHeight(48),
+                                    textStyle: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    hanging.isEmpty
+                                        ? 'Nothing hanging'
+                                        : "See what's hanging (${hanging.length})",
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: () => _give(context),
-                                style: pillButton(),
-                                child: const Text('Give'),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: hanging.isEmpty
-                                    ? null
-                                    : () => _take(context),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: RatschColors.forest,
-                                  side: const BorderSide(
-                                    color: RatschColors.line,
-                                  ),
-                                  shape: const StadiumBorder(),
-                                  minimumSize: const Size.fromHeight(48),
-                                  textStyle: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                child: Text(
-                                  hanging.isEmpty
-                                      ? 'Nothing hanging'
-                                      : 'Take a gift (${hanging.length})',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -421,6 +428,56 @@ class MyTreeScreen extends StatelessWidget {
   }
 }
 
+/// Keeps [treeId]'s gifts fresh while its profile is on screen: loads them
+/// when it opens and every [interval] after, so things hung from another
+/// phone show up (and the "Nothing hanging" button turns into "See what's hanging").
+class _GiftPoller extends StatefulWidget {
+  const _GiftPoller({super.key, required this.treeId, required this.child});
+
+  final String treeId;
+  final Widget child;
+
+  static const interval = Duration(seconds: 15);
+
+  @override
+  State<_GiftPoller> createState() => _GiftPollerState();
+}
+
+class _GiftPollerState extends State<_GiftPoller> {
+  Timer? _timer;
+  RatschStore? _store;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = RatschScope.of(context);
+    if (identical(store, _store)) return;
+    _store = store;
+    _refresh();
+    _timer?.cancel();
+    _timer = Timer.periodic(_GiftPoller.interval, (_) => _refresh());
+  }
+
+  void _refresh() {
+    final store = _store;
+    if (store == null || !store.hasRemoteGifts(store.tree(widget.treeId))) {
+      return;
+    }
+    store
+        .loadGifts(widget.treeId)
+        .catchError((Object _) {}); // offline: keep what we have
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// What is hanging on the tree right now: one chip per prepaid thing, with
 /// its shop and age. Tapping one opens the Take flow.
 class _HangingStrip extends StatelessWidget {
@@ -453,15 +510,18 @@ class _HangingStrip extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, i) {
               final g = gifts[i];
+              final isNote = g.item == null;
               final shop = g.shopId == null ? null : store.shop(g.shopId!);
+              final color = g.tier.color;
               return Semantics(
                 button: true,
                 excludeSemantics: true,
-                label:
-                    'Hanging ${g.item!.label} from '
-                    '${shop?.name ?? 'a partner shop'}',
+                label: isNote
+                    ? 'Note from ${g.author}'
+                    : 'Hanging ${g.item!.label} from '
+                          '${shop?.name ?? 'a partner shop'}',
                 child: Material(
-                  color: GiftTier.thing.color.withValues(alpha: 0.08),
+                  color: color.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(14),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
@@ -470,21 +530,19 @@ class _HangingStrip extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: GiftTier.thing.color.withValues(alpha: 0.3),
-                        ),
+                        border: Border.all(color: color.withValues(alpha: 0.3)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(g.item!.icon, color: GiftTier.thing.color),
+                          Icon(g.item?.icon ?? g.tier.icon, color: color),
                           const SizedBox(width: 8),
                           Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                g.item!.label,
+                                isNote ? 'Note' : g.item!.label,
                                 style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
@@ -495,7 +553,7 @@ class _HangingStrip extends StatelessWidget {
                                   maxWidth: 160,
                                 ),
                                 child: Text(
-                                  '${shop?.name ?? 'Partner shop'} · '
+                                  '${isNote ? g.author : shop?.name ?? 'Partner shop'} · '
                                   '${timeAgo(g.createdAt, store.now)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

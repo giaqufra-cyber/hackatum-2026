@@ -133,6 +133,13 @@ class RatschStore extends ChangeNotifier {
     return giftsFor(treeId).where((g) => g.isHanging).toList();
   }
 
+  /// Notes (Words gifts) left on [treeId], newest first. They hang on the
+  /// tree for everyone to read; reading one does not use them up.
+  List<Gift> notesFor(String treeId) {
+    _ensureGifts(treeId);
+    return giftsFor(treeId).where((g) => g.tier == GiftTier.words).toList();
+  }
+
   /// Whether [t]'s gifts live on the backend (`/trees/<id>/gifts`).
   bool hasRemoteGifts(RatschTree t) => usesRemote && t.backendId != null;
 
@@ -190,9 +197,6 @@ class RatschStore extends ChangeNotifier {
     if (d == null) return null;
     return _remoteTrees[backendId] ??= _fromData(d);
   }
-
-  List<Gift> notesFor(String treeId) =>
-      giftsFor(treeId).where((g) => g.note.trim().isNotEmpty).toList();
 
   int bonusOrnaments(String treeId) => _gifts
       .where(
