@@ -20,7 +20,7 @@ class TreeModelView extends StatefulWidget {
 
   final int backendId;
 
-  /// Adds the animated low-poly sky for this weather to the model.
+  /// The current weather; at night the tree is shown darker.
   final Weather? weather;
 
   /// Shown while loading fails (offline, not logged in, …).
@@ -31,42 +31,31 @@ class TreeModelView extends StatefulWidget {
 }
 
 class _TreeModelViewState extends State<TreeModelView> {
-  /// Blob URLs per backend tree id and weather, so each is downloaded once
-  /// per session.
-  static final Map<String, Future<String>> _cache = {};
+  /// Blob URLs per backend tree id, so each tree is downloaded once per
+  /// session.
+  static final Map<int, Future<String>> _cache = {};
 
   late Future<String> _url;
 
   @override
   void initState() {
     super.initState();
-    _url = _load(context, widget.backendId, widget.weather);
+    _url = _load(context, widget.backendId);
   }
 
-  static Future<String> _load(BuildContext context, int id, Weather? w) {
+  static Future<String> _load(BuildContext context, int id) {
     final api = AuthScope.read(context).api;
-    final key = w == null
-        ? '$id'
-        : '$id-${w.apiName}-${w.isDay ? 'day' : 'night'}-${w.intensity}';
-    return _cache[key] ??=
-        api
-            .treeModel(
-              id,
-              weather: w?.apiName,
-              intensity: w?.intensity,
-              night: !(w?.isDay ?? true),
-            )
-            .then((bytes) {
-              final blob = web.Blob(
-                <JSAny>[bytes.toJS].toJS,
-                web.BlobPropertyBag(type: 'model/gltf-binary'),
-              );
-              return web.URL.createObjectURL(blob);
-            })
-          ..catchError((Object _) {
-            _cache.remove(key); // retry next time
-            return '';
-          });
+    return _cache[id] ??=
+        api.treeModel(id).then((bytes) {
+          final blob = web.Blob(
+            <JSAny>[bytes.toJS].toJS,
+            web.BlobPropertyBag(type: 'model/gltf-binary'),
+          );
+          return web.URL.createObjectURL(blob);
+        })..catchError((Object _) {
+          _cache.remove(id); // retry next time
+          return '';
+        });
   }
 
   @override
@@ -109,7 +98,7 @@ class _TreeModelViewState extends State<TreeModelView> {
               ..setAttribute('min-field-of-view', '30deg')
               ..setAttribute('disable-pan', '')
               ..setAttribute('auto-rotate', '')
-              // Plays the weather animation (rain, snow, drifting clouds, …)
+              // Plays the model's own animation, if it has one
               ..setAttribute('autoplay', '')
               ..setAttribute('shadow-intensity', '1')
               ..setAttribute(

@@ -26,7 +26,7 @@ class TreeModelView extends StatefulWidget {
 
   final int backendId;
 
-  /// Adds the animated low-poly sky for this weather to the model.
+  /// The current weather; at night the tree is shown darker.
   final Weather? weather;
 
   /// Shown when there is no viewer or loading fails (offline, not logged in, …).
@@ -37,9 +37,13 @@ class TreeModelView extends StatefulWidget {
 }
 
 class _TreeModelViewState extends State<TreeModelView> {
-  /// Model files per backend tree id and weather, so each is downloaded once
-  /// per app run.
-  static final Map<String, Future<File>> _cache = {};
+  /// Model files per backend tree id. Each tree is downloaded once and kept
+  /// on disk for [_maxAge], so visited trees show up instantly, also after
+  /// restarting the app.
+  static final Map<int, Future<File>> _cache = {};
+
+  /// The backend picks the season's look, so refresh the files now and then.
+  static const _maxAge = Duration(days: 1);
 
   static bool get _supported {
     if (!Platform.isAndroid && !Platform.isIOS) return false;
@@ -75,26 +79,30 @@ customElements.whenDefined('model-viewer').then(function () {
   @override
   void initState() {
     super.initState();
-    if (_supported) _file = _load(context, widget.backendId, widget.weather);
+    if (_supported) _file = _load(context, widget.backendId);
   }
 
-  static Future<File> _load(BuildContext context, int id, Weather? w) {
+  static Future<File> _load(BuildContext context, int id) {
     final api = AuthScope.read(context).api;
-    final key = w == null
-        ? '$id'
-        : '$id-${w.apiName}-${w.isDay ? 'day' : 'night'}-${w.intensity}';
-    return _cache[key] ??= () async {
+    return _cache[id] ??= () async {
+      // The app's cache folder on Android/iOS: kept across app starts.
+      final file = File(
+        '${Directory.systemTemp.path}/tree_models/tree_$id.glb',
+      );
+      final stale =
+          !await file.exists() ||
+          DateTime.now().difference(await file.lastModified()) > _maxAge;
+      if (!stale) return file;
       try {
-        final bytes = await api.treeModel(
-          id,
-          weather: w?.apiName,
-          intensity: w?.intensity,
-          night: !(w?.isDay ?? true),
-        );
-        final file = File('${Directory.systemTemp.path}/tree_model_$key.glb');
-        return await file.writeAsBytes(bytes, flush: true);
+        final bytes = await api.treeModel(id);
+        await file.parent.create(recursive: true);
+        // Write next to it first, so a cut-off download never looks complete.
+        final part = File('${file.path}.part');
+        await part.writeAsBytes(bytes, flush: true);
+        return await part.rename(file.path);
       } catch (_) {
-        _cache.remove(key); // retry next time
+        if (await file.exists()) return file; // offline: the older one will do
+        _cache.remove(id); // retry next time
         rethrow;
       }
     }();
@@ -141,7 +149,7 @@ customElements.whenDefined('model-viewer').then(function () {
           maxCameraOrbit: 'auto 95deg auto',
           disablePan: true,
           autoRotate: true,
-          // Plays the weather animation (rain, snow, drifting clouds, …)
+          // Plays the model's own animation, if it has one
           autoPlay: true,
           shadowIntensity: 1,
           exposure: widget.weather?.isDay == false ? 0.6 : 1.1,

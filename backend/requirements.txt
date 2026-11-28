@@ -1,3 +1,4 @@
+anthropic==0.125.0
 blinker==1.9.0
 branca==0.8.2
 certifi==2026.11.20

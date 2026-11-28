@@ -108,22 +108,41 @@ class ApiClient {
   /// `DELETE /trees/<id>/adopt`.
   Future<void> unadoptTree(int id) => _send('DELETE', '/trees/$id/adopt');
 
-  /// `GET /trees/<id>/model` → the tree's low-poly 3D model as binary glTF
-  /// (`.glb`, around 0.5 MB). With [weather] (e.g. `rain`, see backend/API.md)
-  /// it comes with an animated low-poly sky. Needs a token.
-  Future<Uint8List> treeModel(
-    int id, {
+  /// `POST /trees/<id>/chat` → what the tree says next.
+  ///
+  /// [messages] is the whole conversation, oldest first, as (fromTree, text)
+  /// pairs; the last one must be the user's. Returns the reply and whether
+  /// the model declined to answer (the reply is then an in-character line).
+  Future<({String reply, bool refused})> chatWithTree(
+    int id,
+    List<({bool fromTree, String text})> messages, {
+    String? treeName,
     String? weather,
-    double? intensity,
-    bool night = false,
   }) async {
-    final query = weather == null
-        ? ''
-        : '?${Uri(queryParameters: {'weather': weather, if (intensity != null) 'intensity': intensity.toStringAsFixed(2), 'night': '$night'}).query}';
-    final request = http.Request(
-      'GET',
-      Uri.parse('$baseUrl/trees/$id/model$query'),
+    final json = await _send(
+      'POST',
+      '/trees/$id/chat',
+      body: {
+        'messages': [
+          for (final m in messages)
+            {'role': m.fromTree ? 'tree' : 'user', 'content': m.text},
+        ],
+        'tree_name': ?treeName,
+        'weather': ?weather,
+      },
+      // The tree takes a moment to think.
+      timeout: const Duration(seconds: 60),
+    ) as Map<String, dynamic>;
+    return (
+      reply: json['reply'] as String,
+      refused: json['refused'] as bool? ?? false,
     );
+  }
+
+  /// `GET /trees/<id>/model` → the tree's low-poly 3D model as binary glTF
+  /// (`.glb`, around 0.5 MB), in the current season's look. Needs a token.
+  Future<Uint8List> treeModel(int id) async {
+    final request = http.Request('GET', Uri.parse('$baseUrl/trees/$id/model'));
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     final http.Response response;
     try {
@@ -158,7 +177,12 @@ class ApiClient {
     );
   }
 
-  Future<Object?> _send(String method, String path, {Object? body}) async {
+  Future<Object?> _send(
+    String method,
+    String path, {
+    Object? body,
+    Duration timeout = _timeout,
+  }) async {
     final request = http.Request(method, Uri.parse('$baseUrl$path'));
     request.headers['Accept'] = 'application/json';
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
@@ -170,7 +194,7 @@ class ApiClient {
     final http.Response response;
     try {
       response = await http.Response.fromStream(
-        await _http.send(request).timeout(_timeout),
+        await _http.send(request).timeout(timeout),
       );
     } catch (_) {
       throw const ApiException(

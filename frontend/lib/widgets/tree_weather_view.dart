@@ -3,10 +3,8 @@ import 'package:flutter/material.dart';
 import '../data/weather.dart';
 import 'tree_model_view.dart';
 
-/// The tree's 3D model with the current weather at ([lat], [lon]) built in:
-/// the backend adds low-poly clouds, sun or moon, rain, snow, fog or lightning
-/// to the model (`GET /trees/<id>/model?weather=…`), and the sky behind it
-/// takes a matching flat colour.
+/// The tree's 3D model (`GET /trees/<id>/model`) in front of a flat sky
+/// coloured for the current weather at ([lat], [lon]), with a weather chip.
 ///
 /// Tap the weather chip to preview other weather (demo), long-press it to
 /// toggle day/night; the tap after the last kind returns to the live weather.
@@ -105,16 +103,14 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Wait for the weather before loading, so the model is fetched once.
-          if (_done || _demo)
-            TreeModelView(
-              key: ValueKey(
-                'model-${widget.backendId}-${w?.apiName}-${w?.isDay}',
-              ),
-              backendId: widget.backendId,
-              weather: w,
-              fallback: widget.fallback,
-            ),
+          // Loads right away (each tree is downloaded once); only switching
+          // between day and night rebuilds it, for the darker night light.
+          TreeModelView(
+            key: ValueKey('model-${widget.backendId}-${w?.isDay == false}'),
+            backendId: widget.backendId,
+            weather: w,
+            fallback: widget.fallback,
+          ),
           Positioned(
             left: 10,
             top: 10,

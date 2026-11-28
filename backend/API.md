@@ -21,6 +21,7 @@ python app.py
 | `DATABASE_URL` | `sqlite:///backend/trees.db` | SQLAlchemy database URL (e.g. a PostgreSQL URL)          |
 | `SECRET_KEY`   | `dev-only-insecure-key`    | Signs auth tokens. **Set a random value outside local dev.** |
 | `MODELS_DIR`   | `backend/data`             | Folder containing the `.glb` tree models                  |
+| `ANTHROPIC_API_KEY` | `secrets/.key`        | Claude API key for `POST /trees/<id>/chat`. If unset, the key is read from `secrets/.key` in the repository root (git-ignored). Without a key the chat endpoint answers `503`; everything else works |
 
 ### Admin panel
 
@@ -332,7 +333,39 @@ curl -H "Authorization: Bearer $TOKEN" 'localhost:5001/trees?lat=48.1489&lon=11.
 curl -H "Authorization: Bearer $TOKEN" -o tree.glb localhost:5001/trees/546/model
 ```
 
-## Tree messages
+## Chatting with a tree
+
+### `POST /trees/<id>/chat`
+
+Talk to the tree you adopted (other trees answer `403`). The reply is written by Claude (`claude-opus-5-5`) speaking as this tree, using its real measurements (species, height, trunk, crown, location). The endpoint is stateless: the app keeps the conversation and sends it with every request. Needs a token, and `ANTHROPIC_API_KEY` on the server.
+
+**Request**
+```json
+{
+  "messages": [
+    { "role": "user", "content": "Hi! How old are you?" },
+    { "role": "tree", "content": "Older than your bike, younger than the church." },
+    { "role": "user", "content": "Do you like the rain?" }
+  ],
+  "tree_name": "Kathi",
+  "weather": "0° · Overcast"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `messages` | The conversation so far, oldest first; `role` is `user` or `tree`. The last message must be from the user. Each message has at most 500 characters; only the last 40 are used |
+| `tree_name` | Optional: the name the app shows for the tree |
+| `weather` | Optional: the current weather, so the tree can talk about it |
+
+**Response `200`**
+```json
+{ "reply": "Love it! Every drop is a free drink for my roots.", "refused": false }
+```
+`refused` is `true` when the model declined to answer; `reply` then holds a short in-character line instead.
+
+**Errors:** `400` invalid messages · `401` not logged in · `403` not your adopted tree · `404` tree not found · `502`/`503` the chat service failed or isn't configured (the message says which)
+
 
 All message endpoints require `Authorization: Bearer <token>`. A user may write on any tree without adopting it; many users can write on the same tree. URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
 

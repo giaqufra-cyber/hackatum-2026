@@ -5,4 +5,5 @@ __pycache__/
 
 /backend/data/tree_network_data/124028_baeume.gpkg
 data/stylized
+data/secrets/.key
 *.gpkg

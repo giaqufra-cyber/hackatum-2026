@@ -7,13 +7,15 @@ import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/more_menu.dart';
+import '../widgets/tree_chat.dart';
 import '../widgets/tree_illustration.dart';
 import '../widgets/tree_weather_view.dart';
 import 'give_flow_screen.dart';
 import 'take_flow_screen.dart';
 
 /// Screen 2 — Tree profile: the tree's 3D model (`GET /trees/<id>/model`),
-/// a few facts and the Adopt / Give / Take actions. Shown in the "My tree"
+/// a few facts, the Adopt / Give / Take actions and, on your adopted tree, a
+/// chat bar at the bottom: the tree answers in a speech bubble above its crown. Shown in the "My tree"
 /// tab for the adopted tree and as an overlay over the map for all others.
 class TreeProfileScreen extends StatelessWidget {
   const TreeProfileScreen({super.key, required this.treeId, this.onClose});
@@ -22,6 +24,9 @@ class TreeProfileScreen extends StatelessWidget {
 
   /// Shows a close button (in the map overlay).
   final VoidCallback? onClose;
+
+  /// For trees without a chat.
+  static final _notTyping = ValueNotifier(false);
 
   /// Opens [treeId] as an overlay over the current screen.
   static Future<void> openOverlay(BuildContext context, String treeId) =>
@@ -34,13 +39,17 @@ class TreeProfileScreen extends StatelessWidget {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         clipBehavior: Clip.antiAlias,
-        builder: (ctx) => FractionallySizedBox(
-          heightFactor: 0.94,
-          child: SafeArea(
-            top: false,
-            child: TreeProfileScreen(
-              treeId: treeId,
-              onClose: () => Navigator.pop(ctx),
+        builder: (ctx) => Padding(
+          // Keep the chat bar above the keyboard.
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: FractionallySizedBox(
+            heightFactor: 0.94,
+            child: SafeArea(
+              top: false,
+              child: TreeProfileScreen(
+                treeId: treeId,
+                onClose: () => Navigator.pop(ctx),
+              ),
             ),
           ),
         ),
@@ -65,6 +74,9 @@ class TreeProfileScreen extends StatelessWidget {
       ornamentColors: store.ornamentColors(t),
       threshold: RatschStore.lightUpThreshold,
     );
+    // Only your adopted tree talks to you (and only backend trees can: the
+    // chat needs a login).
+    final chat = adopted && t.backendId != null ? TreeChat.of(t) : null;
 
     return SafeArea(
       bottom: false,
@@ -82,96 +94,136 @@ class TreeProfileScreen extends StatelessWidget {
                     onTap: onClose,
                   ),
                 const Spacer(),
-              ]
+              ],
             ),
           ),
           Expanded(
-            child: t.backendId != null
-                ? TreeWeatherView(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (t.backendId != null)
+                  TreeWeatherView(
                     key: ValueKey('weather-${t.backendId}'),
                     backendId: t.backendId!,
                     lat: t.lat,
                     lon: t.lon,
                     fallback: illustration,
                   )
-                : illustration,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        t.title,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: adopted ? 'Leave ${t.name}' : 'Adopt',
-                      onPressed: () => adopted
-                          ? _confirmLeave(context, store, t)
-                          : _confirmAdopt(context, store, t),
-                      icon: Icon(
-                        adopted ? Icons.favorite : Icons.favorite_border,
-                        color: adopted
-                            ? const Color(0xFFC0504D)
-                            : RatschColors.forest,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
-                  '${t.place ?? t.district}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: RatschColors.muted,
+                else
+                  illustration,
+                if (chat != null) ...[
+                  // Below the weather chip, above the crown.
+                  Positioned(
+                    left: 28,
+                    right: 28,
+                    top: 48,
+                    child: IgnorePointer(child: TreeChatBubble(chat: chat)),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () => _give(context),
-                        style: pillButton(),
-                        child: const Text('Give'),
-                      ),
+                  Positioned(
+                    right: 28,
+                    bottom: 84,
+                    child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
+                  ),
+                  // The chat bar, at the bottom of the tree view.
+                  Positioned(
+                    left: 22,
+                    right: 22,
+                    bottom: 8,
+                    child: TreeChatInput(
+                      chat: chat,
+                      api: AuthScope.of(context).api,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: hanging.isEmpty
-                            ? null
-                            : () => _take(context),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: RatschColors.forest,
-                          side: const BorderSide(color: RatschColors.line),
-                          shape: const StadiumBorder(),
-                          minimumSize: const Size.fromHeight(48),
-                          textStyle: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        child: Text(
-                          hanging.isEmpty
-                              ? 'Nothing hanging'
-                              : 'Take a gift (${hanging.length})',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
+          ),
+          // While typing, make room for the tree and its answer.
+          ValueListenableBuilder<bool>(
+            valueListenable: chat?.typing ?? _notTyping,
+            builder: (context, typing, _) => typing
+                ? const SizedBox(height: 8)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                t.title,
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: adopted ? 'Leave ${t.name}' : 'Adopt',
+                              onPressed: () => adopted
+                                  ? _confirmLeave(context, store, t)
+                                  : _confirmAdopt(context, store, t),
+                              icon: Icon(
+                                adopted
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
+                                color: adopted
+                                    ? const Color(0xFFC0504D)
+                                    : RatschColors.forest,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
+                          '${t.place ?? t.district}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: RatschColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: () => _give(context),
+                                style: pillButton(),
+                                child: const Text('Give'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: hanging.isEmpty
+                                    ? null
+                                    : () => _take(context),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: RatschColors.forest,
+                                  side: const BorderSide(
+                                    color: RatschColors.line,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                  minimumSize: const Size.fromHeight(48),
+                                  textStyle: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                child: Text(
+                                  hanging.isEmpty
+                                      ? 'Nothing hanging'
+                                      : 'Take a gift (${hanging.length})',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),

@@ -1,0 +1,155 @@
+"""Chat with a tree: a thin wrapper around the Claude API.
+
+Only the tree you adopted talks to you.
+
+The client keeps the conversation and sends it with every request (the
+endpoint is stateless). The tree's persona is built from its real measurements,
+so a tall old lime talks differently than a young maple.
+
+Needs a Claude API key: the ANTHROPIC_API_KEY environment variable, or else
+the file secrets/.key in the repository root (git-ignored).
+"""
+
+import logging
+import os
+from pathlib import Path
+
+import anthropic
+from flask import Blueprint, abort, request
+
+from auth import current_user
+from db import Tree, db
+
+bp = Blueprint("tree_chat", __name__)
+log = logging.getLogger(__name__)
+
+MODEL = "claude-haiku-5-5"
+MAX_MESSAGES = 40
+MAX_MESSAGE_CHARS = 500
+
+# Said in character when the model declines to answer
+REFUSAL_REPLY = "*rustles its leaves* Let's talk about something else, shall we?"
+
+# Fallback for the API key when ANTHROPIC_API_KEY isn't set
+KEY_FILE = Path(__file__).resolve().parent / "data" / "secrets" / ".key"
+
+_client = None
+
+
+def client():
+    """One shared client; created on first use so the app starts without credentials."""
+    global _client
+    if _client is None:
+        _client = anthropic.Anthropic(api_key=_api_key())
+    return _client
+
+
+def _api_key():
+    """The key from the environment, else from KEY_FILE; None lets the SDK
+    look for other credentials (and fail with AuthenticationError if none)."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return None  # the SDK reads it itself
+    try:
+        return KEY_FILE.read_text().strip() or None
+    except FileNotFoundError:
+        log.warning("Tree chat: no ANTHROPIC_API_KEY and no %s", KEY_FILE)
+        return None
+
+
+@bp.post("/trees/<int:tree_id>/chat")
+def chat(tree_id):
+    """Body: {"messages": [{"role": "user" | "tree", "content": str}, ...],
+    "tree_name"?: str, "weather"?: str} -> {"reply": str, "refused": bool}."""
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    if current_user().adopted_tree_id != tree.id:
+        abort(403, "You can only talk to the tree you adopted")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, "Send a JSON object with messages")
+    messages = _parse_messages(data.get("messages"))
+    tree_name = _short_text(data.get("tree_name"), 40)
+    weather = _short_text(data.get("weather"), 80)
+
+    try:
+        response = client().beta.messages.create(
+            model=MODEL,
+            max_tokens=10000,
+            system=persona(tree, tree_name, weather),
+            messages=messages,
+            output_config={"effort": "low"},  # casual chat, short answers
+            # On a safety decline, the API retries on a suitable fallback model
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        )
+    except anthropic.AuthenticationError:
+        log.exception("Tree chat: Anthropic credentials missing or invalid")
+        abort(503, "The tree can't talk right now (chat is not configured).")
+    except anthropic.RateLimitError:
+        abort(503, "The tree is talking to too many people. Try again in a minute.")
+    except anthropic.BadRequestError:
+        log.exception("Tree chat: request rejected")
+        abort(502, "The tree didn't understand that. Please try again.")
+    except anthropic.APIStatusError:
+        log.exception("Tree chat: API error")
+        abort(503, "The tree can't talk right now. Please try again.")
+    except anthropic.APIConnectionError:
+        log.exception("Tree chat: no connection to the API")
+        abort(503, "The tree can't talk right now. Please try again.")
+    except anthropic.AnthropicError:  # e.g. no credentials found at all
+        log.exception("Tree chat: client error")
+        abort(503, "The tree can't talk right now (chat is not configured).")
+
+    if response.stop_reason == "refusal":
+        return {"reply": REFUSAL_REPLY, "refused": True}
+    reply = "".join(block.text for block in response.content if block.type == "text").strip()
+    return {"reply": reply or "*the leaves rustle quietly*", "refused": False}
+
+
+def _parse_messages(raw):
+    if not isinstance(raw, list) or not raw:
+        abort(400, "messages must be a non-empty list")
+    raw = raw[-MAX_MESSAGES:]
+    out = []
+    for m in raw:
+        role = m.get("role") if isinstance(m, dict) else None
+        content = m.get("content") if isinstance(m, dict) else None
+        if role not in ("user", "tree") or not isinstance(content, str) or not content.strip():
+            abort(400, 'Each message needs a role ("user" or "tree") and some content')
+        if len(content) > MAX_MESSAGE_CHARS:
+            abort(400, f"Messages can have at most {MAX_MESSAGE_CHARS} characters")
+        out.append({"role": "user" if role == "user" else "assistant", "content": content.strip()})
+    # The conversation must start with the user and end with their new message
+    while out and out[0]["role"] != "user":
+        out.pop(0)
+    if not out or out[-1]["role"] != "user":
+        abort(400, "The last message must be from the user")
+    return out
+
+
+def _short_text(value, limit):
+    return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+
+
+def persona(tree, name=None, weather=None):
+    """System prompt that lets the model speak as this tree."""
+    facts = [f"Species: {tree.type or 'unknown (nobody has identified you yet)'}"]
+    if tree.height:
+        facts.append(f"Height: about {tree.height:.0f} m")
+    if tree.dbh:
+        facts.append(f"Trunk diameter: about {tree.dbh * 100:.0f} cm "
+                     f"(roughly {max(5, round(tree.dbh * 100))} years old by the usual rule of thumb)")
+    if tree.crown_diameter_max:
+        facts.append(f"Crown width: about {tree.crown_diameter_max:.0f} m")
+    if tree.latitude is not None and tree.longitude is not None:
+        facts.append(f"You stand in Munich at {tree.latitude:.4f}, {tree.longitude:.4f}")
+    if weather:
+        facts.append(f"Weather around you right now: {weather}")
+    who = f"You are {name}, a" if name else "You are a"
+    return f"""{who} street tree in Munich, talking with a person who is standing next to you through the Ratsch-Baum app. Ratsch-Baum turns city trees into little neighbourhood meeting points: people adopt a tree, leave each other small gifts and notes on it, and look after it.
+
+Speak as the tree, in the first person. You are warm, a bit cheeky and patient, with the calm of something that has watched the street for years. You notice the seasons, the weather, birds, dogs, people passing by. Keep the facts below true; when you don't know something about yourself, it's fine to wonder about it.
+
+Keep replies short, like a chat message: one to three sentences. No lists, headings or markdown. Answer in the language the person writes in. Never claim to be a human or an AI model; if asked, you're simply a tree who learned to chat. If someone asks for real help (an emergency, health, something dangerous), gently point them to people who can help.
+
+About you:
+- """ + "\n- ".join(facts)
