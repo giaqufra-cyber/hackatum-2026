@@ -4,12 +4,14 @@
 
 ### Small joys, under Munich’s trees
 
+**A Flutter app for iOS and Android**
+
 **HackaTUM 2026 · Technical University of Munich**  
 **City of Munich challenge · Happy Vibes Munich**
 
 <img src="statics/screenshots/munich_bg1.jpeg" alt="Munich’s skyline and the towers of the Frauenkirche above a canopy of autumn trees" width="850">
 
-[The experience](#the-experience) · [Munich in the details](#munich-in-the-details) · [Run locally](#run-locally) · [Developer guide](#developer-guide) · [Data and citation](#data-and-citation)
+[The experience](#the-experience) · [Munich in the details](#munich-in-the-details) · [Three ways to give back](#three-ways-to-give-back) · [Run locally](#run-locally) · [Developer guide](#developer-guide) · [Data and citation](#data-and-citation)
 
 </div>
 
@@ -20,13 +22,13 @@ A walk through Maxvorstadt, a chestnut tree on the corner, a note from someone y
 <table>
   <tr>
     <th align="center" width="33%">Find a tree nearby</th>
-    <th align="center" width="33%">Meet its personality</th>
-    <th align="center" width="33%">Leave a kind note</th>
+    <th align="center" width="33%">Explore its profile</th>
+    <th align="center" width="33%">Chat with your tree</th>
   </tr>
   <tr>
     <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.05.46.png" alt="The Munich map highlights Kathi the Chestnut near the visitor" width="240"></td>
+    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2021.04.11.png" alt="Kathi the Chestnut’s profile shows a sunny Easter scene with a bunny and an egg basket" width="240"></td>
     <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.08.11.png" alt="Walburga the Robinia greets her adopter in the tree profile" width="240"></td>
-    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.07.16.png" alt="A visitor writes Have a lovely day for the next person at Kathi’s tree" width="240"></td>
   </tr>
 </table>
 
@@ -63,22 +65,24 @@ Kathi the Chestnut can trade her snowy Christmas scene for a tiny **Biergarten**
   </tr>
 </table>
 
-<details>
-<summary><strong>Two ways to give back</strong></summary>
-<br>
+## Three ways to give back
+
+Leave a charming message for the next visitor, record an act of care for the tree, or hang a gift like a Brezn for someone to find.
+
 <table>
   <tr>
-    <th align="center">Record an act of care</th>
-    <th align="center">Hang a Brezn for someone</th>
+    <th align="center" width="33%">Leave a charming message</th>
+    <th align="center" width="33%">Record an act of care</th>
+    <th align="center" width="33%">Hang a Brezn for someone</th>
   </tr>
   <tr>
-    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.07.23.png" alt="Care screen with options to water the tree or clean its tree pit" width="260"></td>
-    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.12.18.png" alt="Gift screen with Brezn and coffee choices for Walburga’s visitors" width="260"></td>
+    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.07.16.png" alt="A visitor writes Have a lovely day for the next person at Kathi’s tree" width="240"></td>
+    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.07.23.png" alt="Care screen with options to water the tree or clean its tree pit" width="240"></td>
+    <td align="center"><img src="statics/screenshots/Simulator%20Screenshot%20-%20iPhone%2017%20-%202026-11-28%20at%2020.12.18.png" alt="Gift screen with Brezn and coffee choices for Walburga’s visitors" width="240"></td>
   </tr>
 </table>
-</details>
 
-### The city at a glance
+## The city at a glance
 
 <p align="center">
   <img src="statics/screenshots/Screenshot%202026-11-28%20at%2020.15.37.png" alt="Tree density heat map across Munich’s neighborhoods" width="850">
