@@ -1,0 +1,46 @@
+{% extends "admin/base.html" %}
+{% block title %}Trees{% endblock %}
+{% block content %}
+<h1>Trees</h1>
+
+<div class="card">
+  <form method="get" class="row">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search tree code or species" size="32">
+    <button>Search</button>
+    {% if q %}<a href="{{ url_for('admin.trees') }}">Clear</a>{% endif %}
+    <span class="muted">{{ "{:,}".format(page.total) }} trees</span>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <tr>
+      <th>ID</th><th>Tree code</th><th>Species</th><th class="num">Height (m)</th><th class="num">DBH (m)</th>
+      <th class="num">Lat</th><th class="num">Lon</th><th>Model</th><th>Owner</th>
+    </tr>
+    {% for t in page.items %}
+    <tr>
+      <td><a href="{{ url_for('admin.tree_detail', tree_id=t.id) }}">{{ t.id }}</a></td>
+      <td>{{ t.tree_code or '' }}</td>
+      <td>{{ t.type or '' }}</td>
+      <td class="num">{{ '%.1f' % t.height if t.height is not none }}</td>
+      <td class="num">{{ '%.2f' % t.dbh if t.dbh is not none }}</td>
+      <td class="num">{{ '%.5f' % t.latitude if t.latitude is not none }}</td>
+      <td class="num">{{ '%.5f' % t.longitude if t.longitude is not none }}</td>
+      <td>{% if t.model_path %}<span class="badge">3D</span>{% endif %}</td>
+      <td class="muted">{{ t.owner.username if t.owner }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="9" class="muted">No trees found.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if page.pages > 1 %}
+<div class="row">
+  {% if page.has_prev %}<a href="{{ url_for('admin.trees', q=q, page=page.prev_num) }}">← Previous</a>{% endif %}
+  <span class="muted">Page {{ page.page }} of {{ page.pages }}</span>
+  {% if page.has_next %}<a href="{{ url_for('admin.trees', q=q, page=page.next_num) }}">Next →</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

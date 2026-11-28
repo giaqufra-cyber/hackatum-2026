@@ -1,8 +1,8 @@
-"""Database models and helpers for trees and their 3D branch structure.
+"""Database models and helpers for users and trees.
 
-Branches are stored as an adjacency list: every branch points to its parent
-branch (None for the trunk). A whole tree is loaded with a single query and
-nested in Python.
+Scalar tree measurements are regular columns. The crown shape (radii per height
+slice and azimuth) is a JSON column, and 3D models live as .glb files on disk
+with only their path stored here.
 """
 
 import math
@@ -14,6 +14,15 @@ db = SQLAlchemy()
 
 EARTH_RADIUS_M = 6_371_000
 
+# Numeric Tree columns that clients may set and that every response includes
+MEASUREMENT_FIELDS = (
+    "latitude", "longitude", "altitude",  # WGS84 degrees / metres
+    "local_x", "local_y", "local_z",      # project-local scan coordinates (metres)
+    "height", "dbh", "crown_start_height", "crown_diameter_max",  # metres
+    "crown_projection_area",              # m²
+    "total_volume", "trunk_volume", "crown_volume",  # litres
+)
+
 
 class User(db.Model):
     __tablename__ = "users"
@@ -21,6 +30,7 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime, server_default=db.func.now())
 
     trees = db.relationship("Tree", back_populates="owner")
@@ -33,7 +43,7 @@ class User(db.Model):
         return check_password_hash(self.password_hash, password)
 
     def to_dict(self):
-        return {"id": self.id, "username": self.username}
+        return {"id": self.id, "username": self.username, "is_admin": self.is_admin}
 
 
 class Tree(db.Model):
@@ -41,59 +51,48 @@ class Tree(db.Model):
     __table_args__ = (db.Index("ix_trees_lat_lon", "latitude", "longitude"),)
 
     id = db.Column(db.Integer, primary_key=True)
-    type = db.Column(db.String(100), nullable=False, index=True)  # annotated species/type
-    latitude = db.Column(db.Float)
-    longitude = db.Column(db.Float)
-    height = db.Column(db.Float)  # metres
+    tree_code = db.Column(db.String(100), unique=True, index=True)  # dataset treeID
+    project_id = db.Column(db.String(100), index=True)
+    type = db.Column(db.String(100), index=True)  # botanical name
     notes = db.Column(db.Text)
     owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
 
-    owner = db.relationship("User", back_populates="trees")
-    branches = db.relationship(
-        "Branch", back_populates="tree", cascade="all, delete-orphan", lazy="select"
-    )
+    latitude = db.Column(db.Float)
+    longitude = db.Column(db.Float)
+    altitude = db.Column(db.Float)
+    local_x = db.Column(db.Float)
+    local_y = db.Column(db.Float)
+    local_z = db.Column(db.Float)
+    height = db.Column(db.Float)
+    dbh = db.Column(db.Float)  # trunk diameter at breast height
+    crown_start_height = db.Column(db.Float)
+    crown_diameter_max = db.Column(db.Float)
+    crown_projection_area = db.Column(db.Float)
+    total_volume = db.Column(db.Float)
+    trunk_volume = db.Column(db.Float)
+    crown_volume = db.Column(db.Float)
 
-    def to_dict(self, include_branches=False):
+    # {"heights_m": [...15], "azimuths_deg": [...72], "radii_m": [[...72] x 15],
+    #  "outline_m": [...72]} -- see importer.py for how it is built
+    crown_profile = db.Column(db.JSON)
+    model_path = db.Column(db.String(255))  # .glb file, relative to MODELS_DIR
+
+    owner = db.relationship("User", back_populates="trees")
+
+    def to_dict(self, include_profile=False):
         data = {
             "id": self.id,
+            "tree_code": self.tree_code,
+            "project_id": self.project_id,
             "type": self.type,
-            "latitude": self.latitude,
-            "longitude": self.longitude,
-            "height": self.height,
             "notes": self.notes,
             "owner_id": self.owner_id,
+            "has_model": self.model_path is not None,
+            **{f: getattr(self, f) for f in MEASUREMENT_FIELDS},
         }
-        if include_branches:
-            data["branches"] = build_branch_tree(self.branches)
+        if include_profile:
+            data["crown_profile"] = self.crown_profile
         return data
-
-
-class Branch(db.Model):
-    __tablename__ = "branches"
-
-    id = db.Column(db.Integer, primary_key=True)
-    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id"), nullable=False, index=True)
-    parent_id = db.Column(db.Integer, db.ForeignKey("branches.id"), index=True)
-
-    # 3D segment in tree-local coordinates (metres, origin at trunk base)
-    start_x = db.Column(db.Float, nullable=False)
-    start_y = db.Column(db.Float, nullable=False)
-    start_z = db.Column(db.Float, nullable=False)
-    end_x = db.Column(db.Float, nullable=False)
-    end_y = db.Column(db.Float, nullable=False)
-    end_z = db.Column(db.Float, nullable=False)
-    radius = db.Column(db.Float)
-
-    tree = db.relationship("Tree", back_populates="branches")
-
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "parent_id": self.parent_id,
-            "start": [self.start_x, self.start_y, self.start_z],
-            "end": [self.end_x, self.end_y, self.end_z],
-            "radius": self.radius,
-        }
 
 
 def haversine_m(lat1, lon1, lat2, lon2):
@@ -122,48 +121,18 @@ def trees_within(lat, lon, radius_m, query=None):
     return sorted((h for h in hits if h[1] <= radius_m), key=lambda h: h[1])
 
 
-def build_branch_tree(branches):
-    """Turn a flat list of Branch rows into nested dicts with `children`."""
-    nodes = {b.id: {**b.to_dict(), "children": []} for b in branches}
-    roots = []
-    for node in nodes.values():
-        parent = nodes.get(node["parent_id"])
-        (parent["children"] if parent else roots).append(node)
-    return roots
-
-
 def create_tree(data, owner=None):
-    """Create a tree from a dict; `branches` may be nested via `children`.
-
-    Example:
-        {"type": "oak", "branches": [{"start": [0,0,0], "end": [0,0,3],
-          "radius": 0.3, "children": [...]}]}
-    """
+    """Create a tree from a dict with `type` and any of MEASUREMENT_FIELDS,
+    `notes`, `tree_code`, `project_id` and `crown_profile`."""
     tree = Tree(
-        type=data["type"],
-        latitude=data.get("latitude"),
-        longitude=data.get("longitude"),
-        height=data.get("height"),
+        type=data.get("type"),
+        tree_code=data.get("tree_code"),
+        project_id=data.get("project_id"),
         notes=data.get("notes"),
+        crown_profile=data.get("crown_profile"),
         owner=owner,
+        **{f: data.get(f) for f in MEASUREMENT_FIELDS},
     )
     db.session.add(tree)
-
-    def add_branches(items, parent):
-        for item in items:
-            (sx, sy, sz), (ex, ey, ez) = item["start"], item["end"]
-            branch = Branch(
-                tree=tree,
-                start_x=sx, start_y=sy, start_z=sz,
-                end_x=ex, end_y=ey, end_z=ez,
-                radius=item.get("radius"),
-            )
-            db.session.add(branch)
-            db.session.flush()  # assigns branch.id so children can reference it
-            if parent is not None:
-                branch.parent_id = parent.id
-            add_branches(item.get("children", []), branch)
-
-    add_branches(data.get("branches", []), None)
     db.session.commit()
     return tree

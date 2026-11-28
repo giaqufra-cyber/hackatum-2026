@@ -1,0 +1,26 @@
+{% extends "admin/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+<div class="stats">
+  {% for label, value in stats.items() %}
+  <div class="card stat">
+    <div class="muted">{{ label }}</div>
+    <div class="value">{{ "{:,}".format(value) }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Most common species</h2>
+<div class="card">
+  <table>
+    <tr><th>Species</th><th class="num">Trees</th></tr>
+    {% for name, count in species %}
+    <tr>
+      <td>{% if name %}<a href="{{ url_for('admin.trees', q=name) }}">{{ name }}</a>{% else %}<span class="muted">(unknown)</span>{% endif %}</td>
+      <td class="num">{{ "{:,}".format(count) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

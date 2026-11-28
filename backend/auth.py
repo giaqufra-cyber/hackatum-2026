@@ -5,14 +5,12 @@ Clients log in once, keep the returned token and send it on every request as
 after TOKEN_MAX_AGE seconds.
 """
 
-from functools import wraps
-
 from flask import Blueprint, abort, current_app, g, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from db import User, db
 
-TOKEN_MAX_AGE = 365 * 24 * 3600  # 7 days
+TOKEN_MAX_AGE = 365 * 24 * 3600  # 365 days
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -39,13 +37,32 @@ def current_user():
     return g.user
 
 
-def login_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if current_user() is None:
-            abort(401, "Login required")
-        return view(*args, **kwargs)
-    return wrapped
+_token_exempt_blueprints = set()
+
+
+def public(view):
+    """Mark a view as reachable without login. Every other view requires a token."""
+    view.is_public = True
+    return view
+
+
+def token_exempt(blueprint):
+    """Skip the token check for a whole blueprint that does its own auth (e.g. the admin panel)."""
+    _token_exempt_blueprints.add(blueprint.name)
+    return blueprint
+
+
+def require_login():
+    """before_request hook: reject requests without a valid token unless the view is @public."""
+    if request.method == "OPTIONS" or request.endpoint is None:
+        return  # CORS preflight, or unknown route -> let Flask answer (404/405)
+    if request.blueprint in _token_exempt_blueprints:
+        return
+    view = current_app.view_functions.get(request.endpoint)
+    if getattr(view, "is_public", False):
+        return
+    if current_user() is None:
+        abort(401, "Login required")
 
 
 def _credentials():
@@ -58,6 +75,7 @@ def _credentials():
 
 
 @bp.post("/register")
+@public
 def register():
     username, password = _credentials()
     if len(password) < 8:
@@ -72,6 +90,7 @@ def register():
 
 
 @bp.post("/login")
+@public
 def login():
     username, password = _credentials()
     user = User.query.filter_by(username=username).first()
@@ -81,6 +100,5 @@ def login():
 
 
 @bp.get("/me")
-@login_required
 def me():
     return current_user().to_dict()
