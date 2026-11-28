@@ -106,7 +106,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
             isExpanded: true,
             decoration: InputDecoration(
               filled: true,
-              fillColor: Colors.white,
+              fillColor: RatschColors.card,
               prefixIcon: Icon(shop.kind.icon, color: RatschColors.forest),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -198,7 +198,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
           ),
           const SizedBox(height: 8),
           if (week.isEmpty)
-            const Text(
+            Text(
               'No gifts hung at your shop this week yet.',
               style: TextStyle(color: RatschColors.muted),
             ),
@@ -207,7 +207,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
             const SizedBox(height: 6),
           ],
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Payments are mocked for the MVP. Gifts are prepaid when hung; you '
             'hand them out when a valid code is shown.',
             style: TextStyle(fontSize: 11, color: RatschColors.muted),
@@ -243,7 +243,9 @@ class _ResultBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: ok ? RatschColors.mint : const Color(0xFFF8E1DA),
+        color: ok
+            ? RatschColors.mint
+            : RatschColors.soft(const Color(0xFFF8E1DA)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -293,7 +295,7 @@ class _Stat extends StatelessWidget {
             ),
             Text(
               label,
-              style: const TextStyle(fontSize: 10.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 10.5, color: RatschColors.muted),
             ),
           ],
         ),
@@ -311,12 +313,20 @@ class _WeekRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = gift.claim;
     final (label, bg, fg) = c == null
-        ? ('Hanging', const Color(0xFFF8E1DA), GiftTier.thing.color)
+        ? (
+            'Hanging',
+            RatschColors.soft(const Color(0xFFF8E1DA)),
+            GiftTier.thing.color,
+          )
         : c.redeemed
         ? ('Redeemed', RatschColors.mint, RatschColors.forest)
         : c.isExpired(store.now)
         ? ('Expired', RatschColors.line, RatschColors.muted)
-        : ('Code active', const Color(0xFFFFF4D6), RatschColors.warn);
+        : (
+            'Code active',
+            RatschColors.soft(const Color(0xFFFFF4D6)),
+            RatschColors.warn,
+          );
     return Panel(
       padding: const EdgeInsets.all(10),
       child: Row(
@@ -334,10 +344,7 @@ class _WeekRow extends StatelessWidget {
                 Text(
                   '${store.tree(gift.treeId).name} · ${timeAgo(gift.createdAt, store.now)}'
                   '${c != null && c.code.isNotEmpty ? ' · ${c.code}' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
                 ),
               ],
             ),

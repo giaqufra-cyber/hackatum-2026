@@ -139,7 +139,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text(
+        Text(
           'Hanging gifts are for anyone under the tree. No questions asked, '
           'no proof of need. One per person per week.',
           style: TextStyle(fontSize: 13, color: RatschColors.muted),
@@ -147,15 +147,15 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
         const SizedBox(height: 12),
         if (cooldown != null) ...[
           Panel(
-            color: const Color(0xFFFBEBD3),
-            borderColor: const Color(0xFFF0D3A6),
+            color: RatschColors.soft(const Color(0xFFFBEBD3)),
+            borderColor: RatschColors.soft(const Color(0xFFF0D3A6)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Demo: long-press unlocks the next gift.
                 GestureDetector(
                   onLongPress: () => _resetLimit(store),
-                  child: const Text(
+                  child: Text(
                     'You already took a gift this week',
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
@@ -219,7 +219,9 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                 : null,
             icon: const Icon(Icons.redeem),
             label: Text(
-              _atTree ? 'Take it & read the note' : 'Get within 15 m first',
+              _atTree
+                  ? 'Take it & read the note'
+                  : 'Get within ${RatschStore.proximityM.round()} m first',
             ),
             style: pillButton(background: GiftTier.thing.color),
           ),
@@ -268,19 +270,46 @@ class _NoteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final open = gift.noteOpen;
-    return Material(
-      color: const Color(0xFFFFF8E6),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: open ? null : onRead,
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: RatschColors.soft(const Color(0xFFFFF8E6)),
         borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: gift.pinned ? RatschColors.forest : RatschColors.sandDark,
+        border: Border.all(color: RatschColors.sandDark),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Avatar(
+                gift.author,
+                size: 24,
+                profilePicturePath: gift.authorProfilePicturePath,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  gift.author,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                timeAgo(gift.createdAt, now),
+                style: TextStyle(fontSize: 11, color: RatschColors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '“${gift.note}”',
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.4,
+              fontStyle: FontStyle.italic,
             ),
           ),
           child: Column(
@@ -402,7 +431,9 @@ class _GiftOption extends StatelessWidget {
     return Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Material(
-        color: selected ? const Color(0xFFF8E1DA) : Colors.white,
+        color: selected
+            ? RatschColors.soft(const Color(0xFFF8E1DA))
+            : RatschColors.card,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -433,12 +464,12 @@ class _GiftOption extends StatelessWidget {
                       ),
                       Text(
                         'at ${shop.name} · ${shop.address}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: RatschColors.muted,
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Comes with a sealed note',
                         style: TextStyle(
                           fontSize: 11.5,
@@ -520,7 +551,7 @@ class _TicketState extends State<_Ticket> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFFFFF8E6),
+            color: RatschColors.soft(const Color(0xFFFFF8E6)),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: RatschColors.sandDark),
           ),
@@ -565,18 +596,14 @@ class _TicketState extends State<_Ticket> {
           child: Column(
             children: [
               if (c.redeemed) ...[
-                const Icon(
-                  Icons.check_circle,
-                  size: 56,
-                  color: RatschColors.leaf,
-                ),
+                Icon(Icons.check_circle, size: 56, color: RatschColors.leaf),
                 const SizedBox(height: 6),
                 const Text(
                   'Redeemed — enjoy!',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Why not leave a few words for the next person?',
                   style: TextStyle(color: RatschColors.muted),
                 ),
@@ -603,7 +630,7 @@ class _TicketState extends State<_Ticket> {
                       : Icons.timer_outlined,
                   label: expired ? 'Code expired' : 'Valid for $mm:$ss',
                   background: expired
-                      ? const Color(0xFFF3D9D3)
+                      ? RatschColors.soft(const Color(0xFFF3D9D3))
                       : RatschColors.mint,
                   foreground: expired
                       ? GiftTier.thing.color
@@ -629,10 +656,7 @@ class _TicketState extends State<_Ticket> {
                     ),
                     Text(
                       widget.shop.address,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: RatschColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 12, color: RatschColors.muted),
                     ),
                   ],
                 ),

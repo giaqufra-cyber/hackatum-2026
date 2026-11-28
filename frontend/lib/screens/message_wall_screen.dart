@@ -203,7 +203,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
     final waiting = posts.where(forMe).length;
 
     return ColoredBox(
-      color: const Color(0xFFEFF3E6),
+      color: RatschColors.soft(const Color(0xFFEFF3E6)),
       child: Column(
         children: [
           _WallHeader(
@@ -258,7 +258,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                           Text(
                             _loadError!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: RatschColors.muted),
+                            style: TextStyle(color: RatschColors.muted),
                           ),
                           TextButton(
                             onPressed: _load,
@@ -299,7 +299,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.6),
+                      color: RatschColors.card.withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: RatschColors.line),
                     ),
@@ -337,7 +337,7 @@ class _WallHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: RatschColors.forest,
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
       ),
@@ -428,6 +428,69 @@ class _WallHeader extends StatelessWidget {
   }
 }
 
+class _SeedQuestion extends StatelessWidget {
+  const _SeedQuestion({required this.treeName, this.onAnswer});
+  final String treeName;
+  final VoidCallback? onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: RatschColors.soft(const Color(0xFFFBE3D6)),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.spa_outlined,
+              size: 17,
+              color: Color(0xFFC0623A),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Today's seed question",
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  'What would you tell $treeName after a long day?',
+                  style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+                ),
+              ],
+            ),
+          ),
+          if (onAnswer != null) ...[
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 32,
+              child: FilledButton(
+                onPressed: onAnswer,
+                style: FilledButton.styleFrom(
+                  backgroundColor: RatschColors.forest,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('Answer'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
@@ -475,16 +538,14 @@ class _Composer extends StatelessWidget {
                   onSubmitted: (_) => onSend(),
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: recipient == null
-                        ? 'Leave a message at the tree…'
-                        : 'A message for ${recipient!.name}…',
-                    hintStyle: const TextStyle(
+                    hintText: 'Write on the wall…',
+                    hintStyle: TextStyle(
                       fontSize: 13,
                       color: RatschColors.muted,
                     ),
                     isDense: true,
                     filled: true,
-                    fillColor: const Color(0xFFF6F7F2),
+                    fillColor: RatschColors.soft(const Color(0xFFF6F7F2)),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
@@ -600,7 +661,7 @@ class _Notice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: RatschColors.forest),
+          Icon(Icons.lock_outline, size: 20, color: RatschColors.forest),
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
         ],
@@ -746,7 +807,7 @@ class _MessageCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: pinned ? RatschColors.forest : RatschColors.card,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: RatschColors.line),
       ),
@@ -784,6 +845,8 @@ class _MessageCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (pinned)
+                Icon(Icons.push_pin, size: 16, color: RatschColors.gold),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,

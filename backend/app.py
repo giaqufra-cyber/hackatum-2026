@@ -1,3 +1,4 @@
+import hashlib
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,9 @@ from db import (PROFILE_PICTURES, Notification, Tree, User, create_tree, db, tre
 from importer import import_csv, link_models
 from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, MODEL_MODES, base_season,
                              build_stylized_glb, resolve_mode)
-from weather_scene import KINDS as WEATHER_KINDS
+from envelopes import MAX_ENVELOPES
+from gift_scene import ITEMS as GIFT_ITEMS, MAX_GIFTS
+from weather_scene import KINDS as WEATHER_KINDS, TIMES
 
 
 app = Flask(__name__)
@@ -117,14 +120,30 @@ def get_tree_model(tree_id):
     except ValueError:
         abort(400, "intensity must be a number between 0 and 1")
     night = request.args.get("night", "false").lower() in ("true", "1", "yes")
-    response = Response(build_stylized_glb(tree, detail, ground, mode=mode, weather=sky,
-                                           intensity=intensity, night=night),
-                        mimetype="model/gltf-binary",
+    time = request.args.get("time") or ("night" if night else "day")
+    if time not in TIMES:
+        abort(400, f"time must be one of: {', '.join(TIMES)}")
+    try:
+        envelopes = int(request.args.get("envelopes", 0))
+    except ValueError:
+        envelopes = -1
+    if not 0 <= envelopes <= MAX_ENVELOPES:
+        abort(400, f"envelopes must be a whole number from 0 to {MAX_ENVELOPES}")
+    gifts = [g for g in request.args.get("gifts", "").split(",") if g]  # oldest first
+    if len(gifts) > MAX_GIFTS or any(g not in GIFT_ITEMS for g in gifts):
+        abort(400, f"gifts must be up to {MAX_GIFTS} of: {', '.join(GIFT_ITEMS)}")
+    glb = build_stylized_glb(tree, detail, ground, mode=mode, weather=sky,
+                             intensity=intensity, time=time, envelopes=envelopes,
+                             gifts=gifts)
+    response = Response(glb, mimetype="model/gltf-binary",
                         headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode})
-    response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode"]
+    response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode", "ETag"]
     if requested_mode is None:
         response.cache_control.no_cache = True
-    return response
+    # Clients that kept a model send its ETag back (If-None-Match) and get a
+    # 304 without the file when nothing changed
+    response.set_etag(hashlib.sha256(glb).hexdigest()[:32])
+    return response.make_conditional(request)
 
 
 @app.post("/trees")

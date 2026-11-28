@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
@@ -22,6 +23,9 @@ class TreeModelView extends StatefulWidget {
     required this.backendId,
     required this.fallback,
     this.weather,
+    this.envelopes = 0,
+    this.gifts = const [],
+    this.mode,
   });
 
   final int backendId;
@@ -29,6 +33,15 @@ class TreeModelView extends StatefulWidget {
   /// The current weather, drawn into the model (rain, snow, sun, …); at
   /// night the tree is also shown darker.
   final Weather? weather;
+
+  /// Envelopes pinned to the trunk (0–3), for unread messages.
+  final int envelopes;
+
+  /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
+  final List<String> gifts;
+
+  /// Season or festival look (`winter`, `christmas`, …); null = today's season.
+  final String? mode;
 
   /// Shown when there is no viewer or loading fails (offline, not logged in, …).
   final Widget fallback;
@@ -38,13 +51,15 @@ class TreeModelView extends StatefulWidget {
 }
 
 class _TreeModelViewState extends State<TreeModelView> {
-  /// Model files per backend tree id and weather. Each is downloaded once
-  /// and kept on disk for [_maxAge], so visited trees show up instantly, also
-  /// after restarting the app.
+  /// Model files per backend tree id, weather and envelopes. Each is kept on
+  /// disk, so visited trees show up instantly, also after restarting the app;
+  /// once per app start it is checked against the backend and updated if the
+  /// model changed.
   static final Map<String, Future<File>> _cache = {};
 
-  /// The backend picks the season's look, so refresh the files now and then.
-  static const _maxAge = Duration(days: 1);
+  /// Bumped when a model on screen was replaced by a newer one, so the
+  /// viewer shows it.
+  static final _refreshed = ValueNotifier<int>(0);
 
   static bool get _supported {
     if (!Platform.isAndroid && !Platform.isIOS) return false;
@@ -77,43 +92,104 @@ customElements.whenDefined('model-viewer').then(function () {
 
   Future<File>? _file;
 
+  /// Darker at night, a little dimmer in the morning and evening.
+  static double _exposure(DayTime? time) => switch (time) {
+    DayTime.night => 0.6,
+    DayTime.morning || DayTime.evening => 0.95,
+    _ => 1.1,
+  };
+
   @override
   void initState() {
     super.initState();
-    if (_supported) _file = _load(context, widget.backendId, widget.weather);
+    if (_supported) {
+      _file = _load(
+        context,
+        widget.backendId,
+        widget.weather,
+        widget.envelopes,
+        widget.gifts,
+        widget.mode,
+      );
+    }
   }
 
-  static Future<File> _load(BuildContext context, int id, Weather? w) {
+  static Future<File> _load(
+    BuildContext context,
+    int id,
+    Weather? w,
+    int envelopes,
+    List<String> gifts,
+    String? mode,
+  ) {
     final api = AuthScope.read(context).api;
-    // One model per tree and weather (the weather is drawn into it).
-    final key = w == null ? '$id' : '$id-${w.modelKey}';
+    // One model per tree, season, weather, envelopes and gifts (all drawn
+    // into it).
+    final key = [
+      '$id',
+      ?mode,
+      ?w?.modelKey,
+      if (envelopes > 0) 'mail$envelopes',
+      if (gifts.isNotEmpty) gifts.join('+'),
+    ].join('-');
+    // The app's cache folder on Android/iOS: kept across app starts.
+    final file = File('${Directory.systemTemp.path}/tree_models/tree_$key.glb');
+    Future<bool> download() => _download(
+      file,
+      (etag) => api.treeModelIfChanged(
+        id,
+        weather: w?.kind.name,
+        intensity: w?.intensity,
+        time: w?.time.name,
+        envelopes: envelopes,
+        gifts: gifts,
+        mode: mode,
+        etag: etag,
+      ),
+    );
     return _cache[key] ??= () async {
-      // The app's cache folder on Android/iOS: kept across app starts.
-      final file = File(
-        '${Directory.systemTemp.path}/tree_models/tree_$key.glb',
-      );
-      final stale =
-          !await file.exists() ||
-          DateTime.now().difference(await file.lastModified()) > _maxAge;
-      if (!stale) return file;
-      try {
-        final bytes = await api.treeModel(
-          id,
-          weather: w?.kind.name,
-          intensity: w?.intensity,
-          night: !(w?.isDay ?? true),
+      if (await file.exists()) {
+        // Show it right away, but ask the backend once per app start whether
+        // the model changed (e.g. a fix to how trees look); swap it if so.
+        download().then(
+          (changed) => changed ? _refreshed.value++ : null,
+          onError: (Object _) {}, // offline: keep the one we have
         );
-        await file.parent.create(recursive: true);
-        // Write next to it first, so a cut-off download never looks complete.
-        final part = File('${file.path}.part');
-        await part.writeAsBytes(bytes, flush: true);
-        return await part.rename(file.path);
+        return file;
+      }
+      try {
+        await download();
+        return file;
       } catch (_) {
-        if (await file.exists()) return file; // offline: the older one will do
         _cache.remove(key); // retry next time
         rethrow;
       }
     }();
+  }
+
+  /// Fetches [file]'s model unless the backend says the kept one (by its
+  /// ETag, stored next to it) is current. Returns whether the file changed.
+  static Future<bool> _download(
+    File file,
+    Future<({Uint8List? bytes, String? etag})> Function(String? etag) fetch,
+  ) async {
+    final tagFile = File('${file.path}.etag');
+    final known = await file.exists() && await tagFile.exists()
+        ? await tagFile.readAsString()
+        : null;
+    final res = await fetch(known);
+    if (res.bytes == null) return false; // unchanged
+    await file.parent.create(recursive: true);
+    // Write next to it first, so a cut-off download never looks complete.
+    final part = File('${file.path}.part');
+    await part.writeAsBytes(res.bytes!, flush: true);
+    await part.rename(file.path);
+    if (res.etag != null) {
+      await tagFile.writeAsString(res.etag!);
+    } else if (await tagFile.exists()) {
+      await tagFile.delete();
+    }
+    return true;
   }
 
   @override
@@ -126,7 +202,7 @@ customElements.whenDefined('model-viewer').then(function () {
         if (snap.hasError) return widget.fallback;
         final f = snap.data;
         if (f == null) {
-          return const Center(
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -140,32 +216,35 @@ customElements.whenDefined('model-viewer').then(function () {
             ),
           );
         }
-        return ModelViewer(
-          key: ValueKey(f.path),
-          src: Uri.file(f.path).toString(),
-          alt: '3D scan of the tree',
-          cameraControls: true,
-          // Spin freely around the trunk, but tilt only between a slightly
-          // raised view and just below eye level (never straight above or
-          // below), and no panning.
-          // Zoom: a fixed field of view, or model-viewer keeps zooming by
-          // narrowing it; how close the camera may get is set in [_zoomLimitJs].
-          minCameraOrbit: 'auto 45deg auto',
-          fieldOfView: '30deg',
-          minFieldOfView: '30deg',
-          relatedJs: _zoomLimitJs,
-          maxCameraOrbit: 'auto 95deg auto',
-          disablePan: true,
-          autoRotate: true,
-          // Plays the weather animation (falling rain, drifting clouds, …)
-          autoPlay: true,
-          shadowIntensity: 1,
-          exposure: widget.weather?.isDay == false ? 0.6 : 1.1,
-          interactionPrompt: InteractionPrompt.none,
-          backgroundColor: Colors.transparent,
-          // The model is already downloaded; hide the loading bar at the top.
-          relatedCss:
-              'model-viewer::part(default-progress-bar) { display: none; }',
+        return ValueListenableBuilder<int>(
+          valueListenable: _refreshed,
+          builder: (context, version, _) => ModelViewer(
+            key: ValueKey('${f.path}-$version'),
+            src: Uri.file(f.path).toString(),
+            alt: '3D scan of the tree',
+            cameraControls: true,
+            // Spin freely around the trunk, but tilt only between a slightly
+            // raised view and just below eye level (never straight above or
+            // below), and no panning.
+            // Zoom: a fixed field of view, or model-viewer keeps zooming by
+            // narrowing it; how close the camera may get is set in [_zoomLimitJs].
+            minCameraOrbit: 'auto 45deg auto',
+            fieldOfView: '30deg',
+            minFieldOfView: '30deg',
+            relatedJs: _zoomLimitJs,
+            maxCameraOrbit: 'auto 95deg auto',
+            disablePan: true,
+            autoRotate: true,
+            // Plays the weather animation (falling rain, drifting clouds, …)
+            autoPlay: true,
+            shadowIntensity: 1,
+            exposure: _exposure(widget.weather?.time),
+            interactionPrompt: InteractionPrompt.none,
+            backgroundColor: Colors.transparent,
+            // The model is already downloaded; hide the loading bar at the top.
+            relatedCss:
+                'model-viewer::part(default-progress-bar) { display: none; }',
+          ),
         );
       },
     );

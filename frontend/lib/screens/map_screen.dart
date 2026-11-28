@@ -39,8 +39,12 @@ class _MapScreenState extends State<MapScreen>
     duration: const Duration(milliseconds: 2600),
     value: widget.playActivation ? 0 : 1,
   );
-  bool _centred = false;
-  bool _centredOnGps = false;
+  RatschStore? _store;
+
+  /// The map keeps you in the middle as you move, until you pan or zoom it
+  /// yourself; "back to you" turns it on again.
+  bool _following = true;
+  LatLon? _shownAt;
 
   @override
   void initState() {
@@ -51,30 +55,52 @@ class _MapScreenState extends State<MapScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_centred) {
-      _centred = true;
-      _map.jumpTo(RatschScope.read(context).userLocation);
+    if (_store == null) {
+      _store = RatschScope.read(context)..addListener(_follow);
+      _follow();
     }
+  }
+
+  void _follow() {
+    final at = _store!.userLocation;
+    if (!_following || at == _shownAt) return;
+    _shownAt = at;
+    _map.jumpTo(at);
+  }
+
+  void _stopFollowing() {
+    if (_following) setState(() => _following = false);
   }
 
   @override
   void dispose() {
+    _store?.removeListener(_follow);
     _map.dispose();
     _reveal.dispose();
     super.dispose();
   }
 
-  void _centreOnMe(RatschStore store) {
-    store.resumeGps(); // end a demo walk: follow the real GPS again
+  /// Back to where the phone is (ending a debug teleport), then keep
+  /// following it.
+  Future<void> _centreOnMe(RatschStore store) async {
+    setState(() => _following = true);
+    _shownAt = null;
     _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
+    await store.resumeGps(); // ends a teleport, asks the phone for a fresh fix
+    if (!mounted) return;
     if (!store.gpsLive) {
       final reason = store.gpsStatus ?? 'No GPS signal';
-      showToast(context, 'No GPS position ($reason). Showing the demo position.');
+      showToast(
+        context,
+        'No GPS position ($reason). Showing the demo position.',
+      );
     }
   }
 
-  void _show(RatschTree t) =>
-      _map.jumpTo(LatLon(t.lat, t.lon), metersPerPixel: 0.9);
+  void _show(RatschTree t) {
+    _stopFollowing();
+    _map.jumpTo(LatLon(t.lat, t.lon), metersPerPixel: 0.9);
+  }
 
   /// Only called for trees in reach (the map and preview enforce it).
   void _open(RatschTree t) {
@@ -101,18 +127,16 @@ class _MapScreenState extends State<MapScreen>
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final nearest = _nearest(store);
-    if (store.gpsLive && !_centredOnGps) {
-      // First real GPS fix: jump to where the phone actually is.
-      _centredOnGps = true;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => mounted ? _map.jumpTo(store.userLocation) : null,
-      );
-    }
 
     return Stack(
       children: [
         Positioned.fill(
-          child: WalkMap(controller: _map, reveal: _reveal, onOpenTree: _open),
+          child: WalkMap(
+            controller: _map,
+            reveal: _reveal,
+            onOpenTree: _open,
+            onUserMove: _stopFollowing,
+          ),
         ),
         SafeArea(
           child: Align(
@@ -125,9 +149,16 @@ class _MapScreenState extends State<MapScreen>
                   const MoreMenuButton(),
                   const SizedBox(height: 8),
                   CircleIconButton(
-                    icon: Icons.my_location,
-                    tooltip: 'Back to you',
-                    color: RatschColors.forest,
+                    // Filled: following the live GPS; crossed out: no GPS
+                    icon: !store.gpsLive
+                        ? Icons.location_disabled
+                        : _following
+                        ? Icons.my_location
+                        : Icons.location_searching,
+                    tooltip: store.gpsStatus ?? 'Back to you',
+                    color: store.gpsLive
+                        ? RatschColors.forest
+                        : RatschColors.warn,
                     onTap: () => _centreOnMe(store),
                   ),
                   const SizedBox(height: 8),
@@ -196,7 +227,7 @@ class _TreePreview extends StatelessWidget {
     final level = store.activityLevel(tree);
     final dist = store.distanceToM(tree);
     return Material(
-      color: Colors.white,
+      color: RatschColors.card,
       elevation: 3,
       shadowColor: const Color(0x33000000),
       borderRadius: BorderRadius.circular(18),
@@ -233,7 +264,7 @@ class _TreePreview extends StatelessWidget {
                           inReach
                               ? "You're at this Ratsch-Baum"
                               : 'Your nearest Ratsch-Baum',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: RatschColors.muted,
                           ),
@@ -247,7 +278,7 @@ class _TreePreview extends StatelessWidget {
                         ),
                         Text(
                           '${formatDistance(dist)} · ${walkMinutes(dist)} min walk · ${tree.id}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             color: RatschColors.muted,
                           ),
@@ -272,7 +303,7 @@ class _TreePreview extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: RatschColors.forest,
                         shape: const StadiumBorder(),
-                        side: const BorderSide(color: RatschColors.line),
+                        side: BorderSide(color: RatschColors.line),
                       ),
                     ),
                 ],
@@ -281,7 +312,7 @@ class _TreePreview extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.forum_outlined,
                       size: 14,
                       color: RatschColors.forest,
@@ -291,7 +322,7 @@ class _TreePreview extends StatelessWidget {
                       '${store.newWallCount(tree.id)} new '
                       '${store.newWallCount(tree.id) == 1 ? 'message' : 'messages'} '
                       'on ${tree.name}\'s wall',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: RatschColors.forest,
@@ -304,7 +335,7 @@ class _TreePreview extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.lock_outline,
                       size: 14,
                       color: RatschColors.warn,
@@ -313,8 +344,8 @@ class _TreePreview extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'Walk within ${RatschStore.reachM.round()} m to open it. '
-                        'Demo: hold the map for a moment to walk there.',
-                        style: const TextStyle(
+                        'Debug: hold the map to teleport there.',
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: RatschColors.warn,
                         ),

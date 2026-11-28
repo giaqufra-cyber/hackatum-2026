@@ -33,11 +33,11 @@ class CommunityRow extends StatelessWidget {
               Container(
                 width: _avatar,
                 height: _avatar,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: RatschColors.mint,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.people_outline,
                   size: 16,
                   color: RatschColors.forest,
@@ -76,14 +76,10 @@ class CommunityRow extends StatelessWidget {
                 _summary(members, count),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, color: RatschColors.ink),
+                style: TextStyle(fontSize: 12.5, color: RatschColors.ink),
               ),
             ),
-            const Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: RatschColors.muted,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: RatschColors.muted),
           ],
         ),
       ),
@@ -167,7 +163,7 @@ class _CommunitySheet extends StatelessWidget {
                 : '${members.length} '
                       '${members.length == 1 ? 'person has' : 'people have'} '
                       'adopted ${tree.name}',
-            style: const TextStyle(fontSize: 12.5, color: RatschColors.muted),
+            style: TextStyle(fontSize: 12.5, color: RatschColors.muted),
           ),
           const SizedBox(height: 12),
           if (members == null)
@@ -181,7 +177,7 @@ class _CommunitySheet extends StatelessWidget {
               child: Text(
                 'Nobody has adopted ${tree.name} yet.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: RatschColors.muted),
+                style: TextStyle(color: RatschColors.muted),
               ),
             )
           else
@@ -201,7 +197,7 @@ class _CommunitySheet extends StatelessWidget {
                     ? null
                     : Text(
                         'Since ${_date(m.since!)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: RatschColors.muted,
                         ),

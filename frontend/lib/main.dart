@@ -15,9 +15,24 @@ void main() {
   // Logged in, the map shows the real trees from the backend (loaded per
   // visible area); as guest it shows the mock trees.
   final store = RatschStore(remote: DataTreeStore(auth.api));
-  // After login (or a restored session) take over the tree adopted on the
-  // backend; signing out forgets it.
+  connectAuth(auth, store);
+  final theme = ThemeController()..restore();
+  runApp(RatschApp(store: store, auth: auth, theme: theme));
+  // Use the phone's real GPS position (falls back to the demo position).
+  GpsTracker(store).start();
+  // While you stand at a tree, check its message wall for new messages.
+  store.watchNearbyWalls();
+}
+
+/// After login (or a restored session) the store takes over the user's
+/// backend state; signing out forgets it.
+void connectAuth(AuthStore auth, RatschStore store) {
+  int? userId;
   auth.addListener(() {
+    // What you have seen and unread is per user, not per phone
+    final current = auth.isSignedIn ? auth.user?.id : null;
+    if (current != userId) store.forgetUser();
+    userId = current;
     store
         .syncAdoption(auth.isSignedIn ? auth.user?.adoptedTreeId : null)
         .catchError((Object _) {}); // offline: keep the local state
@@ -26,11 +41,6 @@ void main() {
     // Profile stats belong to the user: fetch them again for the new one.
     store.clearStats();
   });
-  runApp(RatschApp(store: store, auth: auth));
-  // Use the phone's real GPS position (falls back to the demo position).
-  GpsTracker(store).start();
-  // While you stand at a tree, check its message wall for new messages.
-  store.watchNearbyWalls();
 }
 
 class RatschApp extends StatelessWidget {
@@ -38,13 +48,18 @@ class RatschApp extends StatelessWidget {
     super.key,
     required this.store,
     AuthStore? auth,
+    ThemeController? theme,
     this.playActivation = true,
-  }) : auth = auth ?? AuthStore.guest();
+  }) : auth = auth ?? AuthStore.guest(),
+       theme = theme ?? ThemeController();
 
   final RatschStore store;
 
   /// Login state. Defaults to guest mode (no login screen), used by tests.
   final AuthStore auth;
+
+  /// Light or dark look.
+  final ThemeController theme;
 
   /// Animate the map filling with trees on start (off in tests).
   final bool playActivation;

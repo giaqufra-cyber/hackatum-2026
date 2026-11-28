@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/auth.dart';
 import '../data/weather.dart';
+import '../theme.dart';
 import 'tree_model_view.dart';
 
 /// The tree's 3D model (`GET /trees/<id>/model`) with the current weather
@@ -9,16 +10,26 @@ import 'tree_model_view.dart';
 /// lightning, animated. The sky behind it takes a matching flat colour, and a
 /// chip shows the temperature.
 ///
-/// Tap the weather chip to preview other weather (demo), long-press it to
-/// toggle day/night; the tap after the last kind returns to the live weather.
+/// Tap the weather chip to preview other weather (demo); the tap after the
+/// last kind returns to the live weather. The season and time chips next to
+/// it cycle through the seasonal and festival looks and the times of day the
+/// same way.
 class TreeWeatherView extends StatefulWidget {
   const TreeWeatherView({
     super.key,
     required this.backendId,
     required this.fallback,
+    this.envelopes = 0,
+    this.gifts = const [],
   });
 
   final int backendId;
+
+  /// Envelopes pinned to the trunk (0–3), for unread messages.
+  final int envelopes;
+
+  /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
+  final List<String> gifts;
 
   /// Shown when the model can't be loaded.
   final Widget fallback;
@@ -33,12 +44,17 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
 
   /// Demo override: index into [WeatherKind.values], or null for live.
   int? _demoKind;
-  bool? _demoDay;
+
+  /// Time preview: index into [DayTime.values], or null for now.
+  int? _demoTime;
+
+  /// Season preview: index into [TreeSeason.values], or null for today's.
+  int? _season;
 
   static const _fallbackWeather = Weather(
     kind: WeatherKind.clear,
     intensity: 0,
-    isDay: true,
+    time: DayTime.day,
     temperatureC: 0,
     windKmh: 0,
   );
@@ -61,7 +77,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
     );
   }
 
-  bool get _demo => _demoKind != null || _demoDay != null;
+  bool get _demo => _demoKind != null || _demoTime != null;
 
   /// What to show: the live weather, a demo preview, or nothing (no weather
   /// known yet).
@@ -76,7 +92,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
         intensity: kind == WeatherKind.drizzle ? 0.5 : 0.8,
       );
     }
-    if (_demoDay != null) w = w.copyWith(isDay: _demoDay);
+    if (_demoTime != null) w = w.copyWith(time: DayTime.values[_demoTime!]);
     return w;
   }
 
@@ -85,12 +101,20 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
     _demoKind = next >= WeatherKind.values.length ? null : next;
   });
 
-  void _toggleDay() =>
-      setState(() => _demoDay = !(_weather ?? _fallbackWeather).isDay);
+  void _cycleSeason() => setState(() {
+    final next = (_season ?? -1) + 1;
+    _season = next >= TreeSeason.values.length ? null : next;
+  });
+
+  void _cycleTime() => setState(() {
+    final next = (_demoTime ?? -1) + 1;
+    _demoTime = next >= DayTime.values.length ? null : next;
+  });
 
   @override
   Widget build(BuildContext context) {
     final w = _weather;
+    final season = _season == null ? null : TreeSeason.values[_season!];
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
       margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -107,21 +131,43 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
           if (_done || _demo)
             TreeModelView(
               key: ValueKey(
-                'model-${widget.backendId}-${w?.kind.name}-${w?.isDay}',
+                'model-${widget.backendId}-${season?.name}-${w?.kind.name}'
+                '-${w?.time.name}-${widget.envelopes}-${widget.gifts.join('+')}',
               ),
               backendId: widget.backendId,
               weather: w,
+              envelopes: widget.envelopes,
+              gifts: widget.gifts,
+              mode: season?.name,
               fallback: widget.fallback,
             ),
           Positioned(
             left: 10,
             top: 10,
-            child: _WeatherChip(
-              weather: w,
-              loading: !_done,
-              demo: _demo,
-              onTap: _cycleWeather,
-              onLongPress: _toggleDay,
+            right: 10,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _Chip(
+                  icon: _weatherIcon(w),
+                  text: _weatherText(w),
+                  tooltip: 'Tap to preview other weather',
+                  onTap: _cycleWeather,
+                ),
+                _Chip(
+                  icon: (season ?? TreeSeason.today()).icon,
+                  text: (season ?? TreeSeason.today()).label,
+                  tooltip: 'Tap to preview other seasons',
+                  onTap: _cycleSeason,
+                ),
+                _Chip(
+                  icon: _timeIcon((w ?? _fallbackWeather).time),
+                  text: _timeLabel((w ?? _fallbackWeather).time),
+                  tooltip: 'Tap to preview other times of day',
+                  onTap: _cycleTime,
+                ),
+              ],
             ),
           ),
           if (_live != null && !_demo)
@@ -145,17 +191,59 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
     );
   }
 
-  /// Flat sky colour, like the flat-shaded model.
+  String _weatherText(Weather? w) {
+    if (!_done && !_demo) return 'Checking the sky…';
+    if (w == null) return 'Weather unavailable';
+    if (_demo) return w.label;
+    return '${w.temperatureC.round()}° · ${w.label}';
+  }
+
+  static IconData _weatherIcon(Weather? w) => switch (w?.kind) {
+    null => Icons.cloud_off_outlined,
+    WeatherKind.clear =>
+      w!.isDay ? Icons.wb_sunny_rounded : Icons.nightlight_round,
+    WeatherKind.partlyCloudy => Icons.wb_cloudy_outlined,
+    WeatherKind.cloudy => Icons.cloud_rounded,
+    WeatherKind.fog => Icons.foggy,
+    WeatherKind.drizzle => Icons.grain,
+    WeatherKind.rain => Icons.water_drop_rounded,
+    WeatherKind.snow => Icons.ac_unit_rounded,
+    WeatherKind.thunder => Icons.thunderstorm_rounded,
+  };
+
+  static String _timeLabel(DayTime t) => switch (t) {
+    DayTime.morning => 'Morning',
+    DayTime.day => 'Day',
+    DayTime.evening => 'Evening',
+    DayTime.night => 'Night',
+  };
+
+  static IconData _timeIcon(DayTime t) => switch (t) {
+    DayTime.morning => Icons.wb_twilight,
+    DayTime.day => Icons.light_mode_outlined,
+    DayTime.evening => Icons.nights_stay_outlined,
+    DayTime.night => Icons.bedtime_outlined,
+  };
+
+  /// Flat sky colour, like the flat-shaded model: per weather, warmer in the
+  /// morning and evening, dark at night.
   static Color _sky(Weather? w) {
     if (w == null) return const Color(0xFFDCEBF3);
-    if (!w.isDay) {
-      return switch (w.kind) {
+    final day = _daySky(w.kind);
+    return switch (w.time) {
+      DayTime.morning => Color.lerp(day, const Color(0xFFFAD7B5), 0.45)!,
+      DayTime.day => day,
+      DayTime.evening => Color.lerp(day, const Color(0xFFF2A57E), 0.5)!,
+      DayTime.night => switch (w.kind) {
         WeatherKind.clear ||
         WeatherKind.partlyCloudy => const Color(0xFF1E2B47),
         _ => const Color(0xFF2A3342),
-      };
-    }
-    return switch (w.kind) {
+      },
+    };
+  }
+
+  static Color _daySky(WeatherKind kind) {
+    return switch (kind) {
       WeatherKind.clear => const Color(0xFFCDE8F8),
       WeatherKind.partlyCloudy => const Color(0xFFD6E9F3),
       WeatherKind.cloudy => const Color(0xFFDDE3E8),
@@ -168,69 +256,71 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
   }
 }
 
-class _WeatherChip extends StatelessWidget {
-  const _WeatherChip({
-    required this.weather,
-    required this.loading,
-    required this.demo,
+/// The looks the backend can give a tree (`GET /trees/<id>/model?mode=`).
+enum TreeSeason {
+  spring('Spring', Icons.local_florist),
+  summer('Summer', Icons.park),
+  autumn('Autumn', Icons.eco),
+  winter('Winter', Icons.ac_unit_rounded),
+  christmas('Christmas', Icons.card_giftcard),
+  easter('Easter', Icons.egg_outlined),
+  oktoberfest('Oktoberfest', Icons.sports_bar),
+  halloween('Halloween', Icons.dark_mode_outlined),
+  silvester('Silvester', Icons.celebration);
+
+  const TreeSeason(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  /// Today's season as the backend picks it (meteorological seasons:
+  /// spring from March, summer from June, autumn from September, winter
+  /// from December).
+  static TreeSeason today([DateTime? now]) =>
+      switch ((now ?? DateTime.now()).month) {
+        3 || 4 || 5 => spring,
+        6 || 7 || 8 => summer,
+        9 || 10 || 11 => autumn,
+        _ => winter,
+      };
+}
+
+/// A small white pill on the sky (weather, season, time of day).
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.icon,
+    required this.text,
+    required this.tooltip,
     required this.onTap,
-    required this.onLongPress,
   });
 
-  final Weather? weather;
-  final bool loading;
-  final bool demo;
+  final IconData icon;
+  final String text;
+  final String tooltip;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  IconData get _icon => switch (weather?.kind) {
-    null => Icons.cloud_off_outlined,
-    WeatherKind.clear =>
-      weather!.isDay ? Icons.wb_sunny_rounded : Icons.nightlight_round,
-    WeatherKind.partlyCloudy => Icons.wb_cloudy_outlined,
-    WeatherKind.cloudy => Icons.cloud_rounded,
-    WeatherKind.fog => Icons.foggy,
-    WeatherKind.drizzle => Icons.grain,
-    WeatherKind.rain => Icons.water_drop_rounded,
-    WeatherKind.snow => Icons.ac_unit_rounded,
-    WeatherKind.thunder => Icons.thunderstorm_rounded,
-  };
 
   @override
   Widget build(BuildContext context) {
-    final w = weather;
-    final String text;
-    if (loading && !demo) {
-      text = 'Checking the sky…';
-    } else if (w == null) {
-      text = 'Weather unavailable';
-    } else if (demo) {
-      text = '${w.label} · preview';
-    } else {
-      text = '${w.temperatureC.round()}° · ${w.label}';
-    }
     return Tooltip(
-      message: 'Tap to preview other weather, hold for day/night',
+      message: tooltip,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.85),
+        color: RatschColors.card.withValues(alpha: 0.85),
         shape: const StadiumBorder(),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
-          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(_icon, size: 15, color: const Color(0xFF2E4A5C)),
+                Icon(icon, size: 15, color: RatschColors.ink),
                 const SizedBox(width: 5),
                 Text(
                   text,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1C2A1F),
+                    color: RatschColors.ink,
                   ),
                 ),
               ],

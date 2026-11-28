@@ -22,7 +22,7 @@ class RatschStore extends ChangeNotifier {
   }
 
   /// Rules from the brief.
-  static const proximityM = 15.0;
+  static const proximityM = 35.0;
   static const partnerRadiusM = 300.0;
   static const lightUpThreshold = 12;
   static const claimCooldown = Duration(days: 7);
@@ -132,9 +132,19 @@ class RatschStore extends ChangeNotifier {
     return giftsFor(treeId).where((g) => g.isHanging).toList();
   }
 
-  /// Notes (Words gifts) left on [treeId] that you haven't read yet, newest
-  /// first. Each person reads a note once ([readNote]); then it is gone for
-  /// them, unless its author pinned it.
+  /// The prepaid items hanging on [treeId] for the 3D model (`brezn`, …),
+  /// oldest first, at most 6: they hang from the crown until someone takes
+  /// them.
+  List<String> hangingItemsFor(String treeId) {
+    final things = [
+      for (final g in hangingFor(treeId))
+        if (g.item != null) g,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return [for (final g in things.take(6)) g.item!.name];
+  }
+
+  /// Notes (Words gifts) left on [treeId], newest first. They hang on the
+  /// tree for everyone to read; reading one does not use them up.
   List<Gift> notesFor(String treeId) {
     _ensureGifts(treeId);
     return giftsFor(treeId).where((g) => g.tier == GiftTier.words).toList();
@@ -392,6 +402,40 @@ class RatschStore extends ChangeNotifier {
   /// Newest message id per tree that you have seen on its wall.
   final Map<String, int> _wallSeenId = {};
 
+  /// Unread messages on your adopted tree, as the backend counts them (its
+  /// notifications: kept across app restarts, your own posts never count).
+  /// Checked by [checkAdoptedTreeMessages], wherever you are.
+  final Map<String, int> _unreadOnBackend = {};
+
+  /// Forgets what the signed-in user has seen and has unread, when they sign
+  /// out or someone else signs in on this phone (it is per user, not per
+  /// phone).
+  void forgetUser() {
+    _wallSeenId.clear();
+    _unreadOnBackend.clear();
+    notifyListeners();
+  }
+
+  /// Asks the backend how many unread messages your adopted tree has
+  /// (errors are ignored: offline, try again next time).
+  Future<void> checkAdoptedTreeMessages() async {
+    final t = adoptedTree;
+    if (!usesRemote || t?.backendId == null) return;
+    try {
+      final unread = await remote!.api.unreadMessageCount(t!.backendId!);
+      if (adoptedTreeId != t.id) return; // left the tree meanwhile
+      final changed = _unreadOnBackend[t.id] != unread;
+      _unreadOnBackend[t.id] = unread;
+      // Load the wall, so it shows the new messages when opened
+      if (unread > 0 && (changed || !_wallLoaded.contains(t.id))) {
+        await checkWall(t.id);
+      }
+      if (changed) notifyListeners();
+    } catch (_) {
+      // offline or a bad answer: keep what we have, try again next time
+    }
+  }
+
   int _newestWallId(String treeId) {
     var newest = 0;
     for (final p in _wall[treeId] ?? const <WallPost>[]) {
@@ -400,17 +444,37 @@ class RatschStore extends ChangeNotifier {
     return newest;
   }
 
-  /// Messages at [treeId] you haven't seen yet (found by [checkWall] /
-  /// [checkNearbyWalls]). Your own messages never count.
+  /// Messages on [treeId]'s wall you haven't seen yet: for your adopted tree
+  /// the backend's unread count ([checkAdoptedTreeMessages]); for others
+  /// what arrived since you last looked ([checkWall] / [checkNearbyWalls]).
   int newWallCount(String treeId) {
+    final unread = _unreadOnBackend[treeId];
+    if (unread != null) return unread; // your adopted tree
     final seen = _wallSeenId[treeId] ?? 0;
     return (_wall[treeId] ?? const <WallPost>[])
         .where((p) => p.backendId > seen)
         .length;
   }
 
+  /// How many envelopes hang on [treeId]'s trunk for its unread messages
+  /// ([newWallCount]): 1 for 1–2, 2 for 3–5, 3 for 6 or more.
+  int envelopesFor(String treeId) => switch (newWallCount(treeId)) {
+    0 => 0,
+    <= 2 => 1,
+    <= 5 => 2,
+    _ => 3,
+  };
+
   /// The wall is on screen: everything on it counts as seen.
   void markWallSeen(String treeId) {
+    if ((_unreadOnBackend[treeId] ?? 0) > 0) {
+      _unreadOnBackend[treeId] = 0;
+      final id = tree(treeId).backendId;
+      if (usesRemote && id != null) {
+        remote!.api.markMessagesRead(id).catchError((Object _) {});
+      }
+      notifyListeners();
+    }
     final newest = _newestWallId(treeId);
     if ((_wallSeenId[treeId] ?? 0) >= newest) return;
     _wallSeenId[treeId] = newest;
@@ -474,13 +538,19 @@ class RatschStore extends ChangeNotifier {
 
   Timer? _wallWatch;
 
-  /// Polls the walls of the trees you stand at every [interval] (see
-  /// [checkNearbyWalls]); [newWallCount] then shows what is new. Started by
-  /// the app, not in tests.
+  /// Polls the walls of the trees you stand at, and the unread messages on
+  /// your adopted tree, every [interval] (see [checkNearbyWalls],
+  /// [checkAdoptedTreeMessages]); [newWallCount] then shows what is new.
+  /// Started by the app, not in tests.
   void watchNearbyWalls({Duration interval = const Duration(seconds: 15)}) {
+    void check() {
+      checkNearbyWalls();
+      checkAdoptedTreeMessages(); // your own tree, wherever you are
+    }
+
     _wallWatch?.cancel();
-    _wallWatch = Timer.periodic(interval, (_) => checkNearbyWalls());
-    checkNearbyWalls();
+    _wallWatch = Timer.periodic(interval, (_) => check());
+    check();
   }
 
   @override
@@ -652,9 +722,8 @@ class RatschStore extends ChangeNotifier {
   /// Why real GPS is not used right now (null while [gpsLive]).
   String? gpsStatus = 'Waiting for GPS…';
 
-  /// A real GPS fix from the phone. Fixes outside the area the map covers
-  /// (greater Munich) are ignored so the app keeps working with the demo
-  /// position there.
+  /// A real GPS fix from the phone. Fixes outside the map area (greater
+  /// Munich) are ignored so the app keeps working with the demo position there.
   void updateGps(double lat, double lon, {double? accuracyM}) {
     final inside =
         lat >= regionSouth &&
@@ -671,37 +740,43 @@ class RatschStore extends ChangeNotifier {
     }
     _lastGps = LatLon(lat, lon);
     gpsAccuracyM = accuracyM;
-    if (demoOverride) return; // a demo walk holds the position
+    if (demoOverride) return; // a debug teleport holds the position
     gpsLive = true;
     gpsStatus = null;
     moveUser(LatLon(lat, lon));
   }
 
-  /// True after a demo long-hold on the map: GPS fixes are ignored until
+  /// True after a debug long-press on the map: GPS fixes are ignored until
   /// [resumeGps] (the "back to you" button).
   bool demoOverride = false;
   LatLon? _lastGps;
 
-  /// Take the position over for the demo, even while real GPS is live.
+  /// Asks the phone for a fresh fix, retrying permission and location
+  /// services if GPS isn't running (set by `GpsTracker`).
+  Future<void> Function()? requestGps;
+
+  /// Take the position over for debugging, even while real GPS is live.
   void startDemoPosition() {
     if (demoOverride) return;
     demoOverride = true;
     gpsLive = false;
-    gpsStatus = 'Demo position – tap "back to you" for GPS';
+    gpsStatus = 'Debug position – tap "back to you" for GPS';
     notifyListeners();
   }
 
-  /// Hand the position back to the real GPS (if there is a fix).
-  void resumeGps() {
-    if (!demoOverride) return;
-    demoOverride = false;
-    final last = _lastGps;
-    if (last != null) {
-      updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
-    } else {
-      gpsStatus = 'No GPS signal';
-      notifyListeners();
+  /// Hand the position back to the real GPS and ask for a fresh fix.
+  Future<void> resumeGps() async {
+    if (demoOverride) {
+      demoOverride = false;
+      final last = _lastGps;
+      if (last != null) {
+        updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
+      } else {
+        gpsStatus = 'Waiting for GPS…';
+        notifyListeners();
+      }
     }
+    await requestGps?.call();
   }
 
   void setGpsUnavailable(String reason) {
@@ -710,8 +785,8 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves the user. Real GPS updates ([updateGps]) and the demo
-  /// "walk here" both go through this.
+  /// Moves the user. Real GPS updates ([updateGps]) and the debug
+  /// teleport both go through this.
   void moveUser(LatLon p) {
     final before = _wallWatch == null ? null : treesInReach.toSet();
     userLocation = LatLon(
@@ -836,6 +911,7 @@ class RatschStore extends ChangeNotifier {
     adoptedTreeId = treeId;
     refreshCommunity(t);
     notifyListeners();
+    checkAdoptedTreeMessages();
   }
 
   /// Leaves your adopted tree, so you can adopt another one
@@ -848,6 +924,7 @@ class RatschStore extends ChangeNotifier {
     }
     old.communitySize = math.max(0, old.communitySize - 1);
     adoptedTreeId = null;
+    _unreadOnBackend.remove(old.id);
     refreshCommunity(old);
     notifyListeners();
   }
@@ -866,6 +943,7 @@ class RatschStore extends ChangeNotifier {
     if (t == null) return;
     adoptedTreeId = t.id;
     notifyListeners();
+    checkAdoptedTreeMessages(); // right away, not only at the next poll
   }
 
   /// Gives [tier] to [treeId]. Backend trees (logged in) store the gift with

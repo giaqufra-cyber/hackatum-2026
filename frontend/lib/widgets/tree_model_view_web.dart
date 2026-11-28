@@ -16,6 +16,9 @@ class TreeModelView extends StatefulWidget {
     required this.backendId,
     required this.fallback,
     this.weather,
+    this.envelopes = 0,
+    this.gifts = const [],
+    this.mode,
   });
 
   final int backendId;
@@ -23,6 +26,15 @@ class TreeModelView extends StatefulWidget {
   /// The current weather, drawn into the model (rain, snow, sun, …); at
   /// night the tree is also shown darker.
   final Weather? weather;
+
+  /// Envelopes pinned to the trunk (0–3), for unread messages.
+  final int envelopes;
+
+  /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
+  final List<String> gifts;
+
+  /// Season or festival look (`winter`, `christmas`, …); null = today's season.
+  final String? mode;
 
   /// Shown while loading fails (offline, not logged in, …).
   final Widget fallback;
@@ -41,20 +53,44 @@ class _TreeModelViewState extends State<TreeModelView> {
   @override
   void initState() {
     super.initState();
-    _url = _load(context, widget.backendId, widget.weather);
+    _url = _load(
+      context,
+      widget.backendId,
+      widget.weather,
+      widget.envelopes,
+      widget.gifts,
+      widget.mode,
+    );
   }
 
-  static Future<String> _load(BuildContext context, int id, Weather? w) {
+  static Future<String> _load(
+    BuildContext context,
+    int id,
+    Weather? w,
+    int envelopes,
+    List<String> gifts,
+    String? mode,
+  ) {
     final api = AuthScope.read(context).api;
-    // One model per tree and weather (the weather is drawn into it).
-    final key = w == null ? '$id' : '$id-${w.modelKey}';
+    // One model per tree, season, weather, envelopes and gifts (all drawn
+    // into it).
+    final key = [
+      '$id',
+      ?mode,
+      ?w?.modelKey,
+      if (envelopes > 0) 'mail$envelopes',
+      if (gifts.isNotEmpty) gifts.join('+'),
+    ].join('-');
     return _cache[key] ??=
         api
             .treeModel(
               id,
               weather: w?.kind.name,
               intensity: w?.intensity,
-              night: !(w?.isDay ?? true),
+              time: w?.time.name,
+              envelopes: envelopes,
+              gifts: gifts,
+              mode: mode,
             )
             .then((bytes) {
               final blob = web.Blob(
@@ -77,7 +113,7 @@ class _TreeModelViewState extends State<TreeModelView> {
         if (snap.hasError) return widget.fallback;
         final url = snap.data;
         if (url == null) {
-          return const Center(
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -112,10 +148,11 @@ class _TreeModelViewState extends State<TreeModelView> {
               // Plays the weather animation (falling rain, drifting clouds, …)
               ..setAttribute('autoplay', '')
               ..setAttribute('shadow-intensity', '1')
-              ..setAttribute(
-                'exposure',
-                widget.weather?.isDay == false ? '0.6' : '1.1',
-              )
+              ..setAttribute('exposure', switch (widget.weather?.time) {
+                DayTime.night => '0.6',
+                DayTime.morning || DayTime.evening => '0.95',
+                _ => '1.1',
+              })
               ..setAttribute('interaction-prompt', 'none');
             // Once loaded, let the camera get only 15% closer than where it
             // starts (percentages in min-camera-orbit don't limit the zoom).

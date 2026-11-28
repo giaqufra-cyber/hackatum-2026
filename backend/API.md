@@ -217,6 +217,9 @@ Download a stylized tree as a binary glTF model (`.glb`, content type `model/glt
 | `weather` | `clear`, `partlyCloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | Add an animated low-poly sky in the trees' style: clouds, sun or moon, falling rain or snow, fog, lightning. Same names as `kind` from `GET /weather`. Leave out for just the tree. |
 | `intensity` | `0`–`1` (default `0.6`) | With `weather`: how hard it rains or snows (`intensity` from `GET /weather`). |
 | `night` | `true`, `false` (default) | With `weather`: moon and stars instead of the sun. |
+| `time` | `morning`, `day` (default), `evening`, `night` | With `weather`: the time of day. In the morning the sun is low and orange on the left (east, as the camera starts), in the evening on the right (west); at night a moon and stars. `night=true` is short for `time=night`. |
+| `envelopes` | `0` (default) – `3` | Pin that many low-poly envelopes to the trunk, e.g. for unread messages on the tree's wall. The app shows 1 for 1–2 unread messages, 2 for 3–5 and 3 for 6 or more. |
+| `gifts` | up to 6 of `brezn`, `coffee`, `water`, `beer`, comma-separated (oldest first) | Hang low-poly versions of the gifts waiting on the tree from its crown, each on a red string tied inside the leaves (or to a bare winter branch), clear of the crown and swinging gently. The app sends the items of the tree's hanging gifts. |
 
 With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s); play it with `<model-viewer autoplay>`.
 
@@ -576,6 +579,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:5001/notifications/unrea
 
 Response: `{"unread_count": 3}`.
 
+Optional filters: `tree_id` (only that tree) and `type` (`new_message` or `new_adopter`). For example `?tree_id=499&type=new_message` counts the unread messages on tree 499; the app uses this for the badge and the envelopes on your adopted tree.
+
 ### PATCH /notifications/<notification_id>/read
 
 Marks a recipient's notification read and returns its updated object with `200`.
@@ -590,6 +595,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://localhost:5001/notificati
 
 Marks the current user's unread notifications read and returns, for example,
 `{"updated_count": 3}`. Repeating it returns a count of zero.
+
+Takes the same optional `tree_id` and `type` filters, e.g. `?tree_id=499&type=new_message` to mark the messages on one tree read (the app does this when you open the tree's wall).
 
 ```sh
 curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:5001/notifications/read-all

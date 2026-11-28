@@ -135,6 +135,10 @@ class TreeProfileScreen extends StatelessWidget {
                             TreeWeatherView(
                               key: ValueKey('weather-${t.backendId}'),
                               backendId: t.backendId!,
+                              // An envelope on the trunk for unread messages
+                              envelopes: store.envelopesFor(t.id),
+                              // …and the gifts waiting on it, from the crown
+                              gifts: store.hangingItemsFor(t.id),
                               fallback: illustration,
                             )
                           else
@@ -209,7 +213,7 @@ class TreeProfileScreen extends StatelessWidget {
                                         count: store.newWallCount(t.id),
                                         isLabelVisible:
                                             store.newWallCount(t.id) > 0,
-                                        child: const Icon(
+                                        child: Icon(
                                           Icons.forum_outlined,
                                           color: RatschColors.forest,
                                         ),
@@ -237,7 +241,7 @@ class TreeProfileScreen extends StatelessWidget {
                                 Text(
                                   '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
                                   '${t.place ?? t.district}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     color: RatschColors.muted,
                                   ),
@@ -404,7 +408,7 @@ class _IntroductionState extends State<_Introduction> {
           widget.text,
           maxLines: _expanded ? null : 3,
           overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             height: 1.4,
             fontStyle: FontStyle.italic,
@@ -439,7 +443,7 @@ class MyTreeScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.park_outlined,
                     size: 56,
                     color: RatschColors.forest,
@@ -450,7 +454,7 @@ class MyTreeScreen extends StatelessWidget {
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'Open a tree on the map and tap the heart to make it yours.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13, color: RatschColors.muted),
