@@ -6,8 +6,6 @@ import 'data/location.dart';
 import 'data/store.dart';
 import 'screens/login_screen.dart';
 import 'screens/map_screen.dart';
-import 'screens/merchant_screen.dart';
-import 'screens/message_wall_screen.dart';
 import 'screens/tree_profile_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
@@ -17,6 +15,13 @@ void main() {
   // Logged in, the map shows the real trees from the backend (loaded per
   // visible area); as guest it shows the mock trees.
   final store = RatschStore(remote: DataTreeStore(auth.api));
+  // After login (or a restored session) take over the tree adopted on the
+  // backend; signing out forgets it.
+  auth.addListener(() {
+    store
+        .syncAdoption(auth.isSignedIn ? auth.user?.adoptedTreeId : null)
+        .catchError((Object _) {}); // offline: keep the local state
+  });
   runApp(RatschApp(store: store, auth: auth));
   // Use the phone's real GPS position (falls back to the demo position).
   GpsTracker(store).start();
@@ -91,8 +96,8 @@ class _NoStretchScrollBehavior extends MaterialScrollBehavior {
       const ClampingScrollPhysics();
 }
 
-/// Bottom-nav shell: Map, Tree, Wall and Shop (merchant view). The City
-/// dashboard lives in the "⋮" menu.
+/// Bottom-nav shell: Map and Tree. Profile and the City dashboard live in
+/// the "⋮" menu.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, this.playActivation = true});
 
@@ -105,7 +110,6 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   static const _map = 0;
   static const _tree = 1;
-  static const _wall = 2;
 
   int _index = _map;
   String? _selectedId;
@@ -137,14 +141,7 @@ class _HomeShellState extends State<HomeShell> {
             key: ValueKey('tree-$treeId'),
             treeId: treeId,
             onBack: () => _go(_map),
-            onOpenWall: () => _go(_wall),
           ),
-          MessageWallScreen(
-            key: ValueKey('wall-$treeId'),
-            treeId: treeId,
-            onBack: () => _go(_tree),
-          ),
-          const MerchantScreen(),
         ],
       ),
       bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),

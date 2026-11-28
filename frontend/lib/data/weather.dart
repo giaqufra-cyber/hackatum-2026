@@ -3,7 +3,16 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// What the sky is doing, simplified for drawing the tree scene.
-enum WeatherKind { clear, partlyCloudy, cloudy, fog, drizzle, rain, snow, thunder }
+enum WeatherKind {
+  clear,
+  partlyCloudy,
+  cloudy,
+  fog,
+  drizzle,
+  rain,
+  snow,
+  thunder,
+}
 
 /// Current weather at a tree, from Open-Meteo (free, no API key,
 /// data CC BY 4.0 — attribute "Open-Meteo").
@@ -42,6 +51,12 @@ class Weather {
     WeatherKind.rain => 'Rain',
     WeatherKind.snow => 'Snow',
     WeatherKind.thunder => 'Thunderstorm',
+  };
+
+  /// Name of the kind for `GET /trees/<id>/model?weather=…`.
+  String get apiName => switch (kind) {
+    WeatherKind.partlyCloudy => 'partly_cloudy',
+    _ => kind.name,
   };
 
   /// Maps a WMO weather code (as used by Open-Meteo) to a kind + intensity.

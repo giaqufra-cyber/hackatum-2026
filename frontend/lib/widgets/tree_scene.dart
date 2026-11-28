@@ -224,7 +224,8 @@ class _Patch {
   final Offset center;
   final double rx, ry, thickness;
 
-  Rect get top => Rect.fromCenter(center: center, width: rx * 2, height: ry * 2);
+  Rect get top =>
+      Rect.fromCenter(center: center, width: rx * 2, height: ry * 2);
 
   /// Point on the top surface for polar coordinates r 0..1, a radians.
   Offset at(double r, double a) =>
@@ -324,8 +325,18 @@ void _drawBlade(
   final x = base.dx, y = base.dy;
   final path = Path()
     ..moveTo(x - width / 2, y)
-    ..quadraticBezierTo(x - width / 4 + tipDx * 0.3, y - h * 0.6, x + tipDx, y - h)
-    ..quadraticBezierTo(x + width / 4 + tipDx * 0.3, y - h * 0.6, x + width / 2, y)
+    ..quadraticBezierTo(
+      x - width / 4 + tipDx * 0.3,
+      y - h * 0.6,
+      x + tipDx,
+      y - h,
+    )
+    ..quadraticBezierTo(
+      x + width / 4 + tipDx * 0.3,
+      y - h * 0.6,
+      x + width / 2,
+      y,
+    )
     ..close();
   canvas.drawPath(path, paint);
 }
@@ -495,9 +506,8 @@ class _BackPainter extends CustomPainter {
     canvas.drawRect(
       Rect.fromLTRB(p.top.left, p.center.dy, p.top.right, lower.center.dy),
       Paint()
-        ..shader = LinearGradient(
-          colors: [soilDark, soil, soilDark],
-        ).createShader(p.top),
+        ..shader = LinearGradient(colors: [soilDark, soil, soilDark])
+            .createShader(p.top),
     );
 
     // Grass (or snow) top.
@@ -522,7 +532,8 @@ class _BackPainter extends CustomPainter {
       );
       canvas.drawOval(
         rect,
-        Paint()..color = _night(w, const Color(0xFF8FB0C6)).withValues(alpha: 0.8),
+        Paint()
+          ..color = _night(w, const Color(0xFF8FB0C6)).withValues(alpha: 0.8),
       );
       final ph = (t * 1.2) % 1;
       canvas.drawOval(

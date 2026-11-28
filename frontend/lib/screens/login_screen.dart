@@ -104,8 +104,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             enabled: !_busy,
                             autofillHints: const [AutofillHints.username],
                             textInputAction: TextInputAction.next,
-                            decoration: _input('Username', Icons.person_outline),
-                            onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
+                            decoration: _input(
+                              'Username',
+                              Icons.person_outline,
+                            ),
+                            onFieldSubmitted: (_) =>
+                                _passwordFocus.requestFocus(),
                             validator: (v) => (v ?? '').trim().isEmpty
                                 ? 'Enter a username'
                                 : null,
@@ -171,7 +175,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                       color: Colors.white,
                                     ),
                                   )
-                                : Text(_register ? 'Create account' : 'Sign in'),
+                                : Text(
+                                    _register ? 'Create account' : 'Sign in',
+                                  ),
                           ),
                         ],
                       ),

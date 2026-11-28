@@ -60,6 +60,7 @@
       <a href="{{ url_for('admin.users') }}" class="{{ 'active' if request.endpoint == 'admin.users' }}">Users</a>
       <a href="{{ url_for('admin.trees') }}" class="{{ 'active' if request.endpoint in ('admin.trees', 'admin.tree_detail') }}">Trees</a>
       <a href="{{ url_for('admin.messages') }}" class="{{ 'active' if request.endpoint == 'admin.messages' }}">Messages</a>
+      <a href="{{ url_for('admin.notifications') }}" class="{{ 'active' if request.endpoint == 'admin.notifications' }}">Notifications</a>
     </nav>
     <form class="inline" method="post" action="{{ url_for('admin.logout') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">

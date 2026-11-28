@@ -40,14 +40,20 @@ class MoreMenuButton extends StatelessWidget {
           padding: EdgeInsets.zero,
           icon: const Icon(Icons.more_vert, size: 19, color: RatschColors.ink),
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           onSelected: (action) => action(),
           itemBuilder: (context) => [
             PopupMenuItem(
               value: () => ProfileScreen.open(context),
               child: const Row(
                 children: [
-                  Icon(Icons.person_outline, size: 18, color: RatschColors.forest),
+                  Icon(
+                    Icons.person_outline,
+                    size: 18,
+                    color: RatschColors.forest,
+                  ),
                   SizedBox(width: 10),
                   Text('Profile'),
                 ],
@@ -57,7 +63,11 @@ class MoreMenuButton extends StatelessWidget {
               value: () => openCityDashboard(context),
               child: const Row(
                 children: [
-                  Icon(Icons.insights_outlined, size: 18, color: RatschColors.forest),
+                  Icon(
+                    Icons.insights_outlined,
+                    size: 18,
+                    color: RatschColors.forest,
+                  ),
                   SizedBox(width: 10),
                   Text('City dashboard'),
                 ],

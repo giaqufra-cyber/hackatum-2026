@@ -210,6 +210,11 @@ Download a 3D model of the tree as a binary glTF file (`.glb`, content type `mod
 | `style` | `realistic` (default), `cute`       | Which model to return |
 | `detail` | `low`, `medium`, `high`            | Polygon density of `cute` models; default is `DEFAULT_DETAIL` in `stylize.py` (ignored for `realistic`) |
 | `ground` | `true` (default), `false`          | `cute` only: stand the tree on a small grass tile with flowers |
+| `weather` | `clear`, `partly_cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | `cute` only: add an animated low-poly sky in the same style (clouds, sun or moon, rain, snow, fog, lightning). Leave out for just the tree |
+| `intensity` | `0`–`1` (default `0.6`)          | With `weather`: how hard it rains or snows |
+| `night` | `true`, `false` (default)          | With `weather`: a moon and stars instead of the sun on clear nights |
+
+With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s; play it with `<model-viewer autoplay>`). It adds about 10–60 % to the file size.
 
 - **`realistic`:** the scanned model from `MODELS_DIR`. Only available when `has_model` is `true`. Large (around 20 MB), with two meshes: bark and leaves.
 - **`cute`:** a low-poly toy version generated from the tree's measurements. Available for **every** tree and generated on request. Size and speed depend on `detail`:
@@ -376,3 +381,86 @@ curl -X POST "localhost:5001/trees/$TREE_ID/messages" \
 curl -H "Authorization: Bearer $TOKEN" "localhost:5001/trees/$TREE_ID/messages"
 curl -X DELETE -H "Authorization: Bearer $TOKEN" "localhost:5001/messages/$MESSAGE_ID"
 ```
+
+## Notifications
+
+Notifications are created only for new events after this feature is enabled. Starting
+this version runs `db.create_all()` to add the `notifications` table; existing
+users, trees, adoptions and messages are retained. No historical events are backfilled.
+
+Each notification has an integer `id`, recipient `user_id`, triggering `actor_id`,
+integer `tree_id`, optional `message_id`, event `type`, Boolean `is_read`, and a
+UTC `created_at`. The response additionally includes `actor_username`, dataset
+`tree_code`, and dynamically generated `title` and `body`. Deleting an associated
+user, tree or message through the application also deletes its notifications.
+
+- `new_message`: when a message is created, all current tree adopters except the
+  author receive a notification. The author need not have adopted a tree.
+- `new_adopter`: when a user joins a tree, existing adopters receive a notification;
+  the joining user does not. Repeating an existing adoption, failed adoption and
+  disconnection produce none. A later rejoin is a new event.
+
+Events and their notifications commit in the same transaction. Message and adoption
+request and response formats are unchanged.
+
+All notification endpoints require `Authorization: Bearer <token>`. A missing or
+invalid token returns `401`. Recipients are always determined by the token; client
+user IDs do not select a recipient. Fetching notifications never marks them read.
+
+### GET /notifications
+
+Returns a JSON array, newest first (descending creation time, then ID). Optional
+`unread=true` filters to unread; `unread=false` is the default. Optional `limit`
+defaults to 50 and must be an integer from 1 to 100. Invalid values return `400`.
+An empty result is `[]`.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" 'http://localhost:5001/notifications?unread=true&limit=20'
+```
+
+```json
+[
+  {
+    "id": 1, "type": "new_message", "user_id": 2,
+    "actor_id": 8, "actor_username": "charlie", "tree_id": 1,
+    "tree_code": "2023-01-09_17_2_18_000001", "message_id": 12,
+    "title": "A little kindness for your tree",
+    "body": "charlie left a new message on your tree.",
+    "is_read": false, "created_at": "2026-11-28T11:00:00Z"
+  }
+]
+```
+
+For `new_adopter`, `message_id` is null, the title is `Your tree community is
+growing`, and the body is, for example, `sophie joined your tree community.`
+
+### GET /notifications/unread-count
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5001/notifications/unread-count
+```
+
+Response: `{"unread_count": 3}`.
+
+### PATCH /notifications/<notification_id>/read
+
+Marks a recipient's notification read and returns its updated object with `200`.
+Repeating the request is safe. A nonexistent notification or one belonging to a
+different user returns `404`.
+
+```sh
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://localhost:5001/notifications/1/read
+```
+
+### POST /notifications/read-all
+
+Marks the current user's unread notifications read and returns, for example,
+`{"updated_count": 3}`. Repeating it returns a count of zero.
+
+```sh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:5001/notifications/read-all
+```
+
+For Flutter, poll the list or unread-count every 5–10 seconds while the app is
+active, and refresh on resume. Use the read endpoints after the user has viewed
+notifications; a list refresh alone does not change read status.

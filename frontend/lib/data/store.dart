@@ -46,10 +46,38 @@ class RatschStore extends ChangeNotifier {
 
   /// Mock neighbours used to fill tree communities.
   static const _neighbours = [
-    'Marta', 'Jonas', 'Yuki', 'Lena', 'Sepp', 'Anjan', 'Kathi', 'Resi',
-    'Toni', 'Moni', 'Beni', 'Fanny', 'Quirin', 'Hanni', 'Lorenz', 'Gretl',
-    'Amir', 'Sofia', 'Paul', 'Elif', 'Max', 'Nora', 'Ben', 'Ida',
-    'Felix', 'Mila', 'Lukas', 'Zoe', 'Emre', 'Clara', 'Jakob', 'Rosa',
+    'Marta',
+    'Jonas',
+    'Yuki',
+    'Lena',
+    'Sepp',
+    'Anjan',
+    'Kathi',
+    'Resi',
+    'Toni',
+    'Moni',
+    'Beni',
+    'Fanny',
+    'Quirin',
+    'Hanni',
+    'Lorenz',
+    'Gretl',
+    'Amir',
+    'Sofia',
+    'Paul',
+    'Elif',
+    'Max',
+    'Nora',
+    'Ben',
+    'Ida',
+    'Felix',
+    'Mila',
+    'Lukas',
+    'Zoe',
+    'Emre',
+    'Clara',
+    'Jakob',
+    'Rosa',
   ];
 
   /// The demo tree everything starts on.
@@ -154,7 +182,9 @@ class RatschStore extends ChangeNotifier {
     final names = <String>[];
     for (final g in giftsFor(t.id).reversed) {
       if (names.length >= others) break;
-      if (g.author != me && g.author != 'Anonymous' && !names.contains(g.author)) {
+      if (g.author != me &&
+          g.author != 'Anonymous' &&
+          !names.contains(g.author)) {
         names.add(g.author);
       }
     }
@@ -221,7 +251,10 @@ class RatschStore extends ChangeNotifier {
     if (!usesRemote) {
       return [
         for (final t in trees)
-          if (t.lat >= south && t.lat <= north && t.lon >= west && t.lon <= east)
+          if (t.lat >= south &&
+              t.lat <= north &&
+              t.lon >= west &&
+              t.lon <= east)
             t,
       ];
     }
@@ -252,7 +285,7 @@ class RatschStore extends ChangeNotifier {
       // Rough rule of thumb for city trees: ~1 year per cm of trunk diameter.
       ageYears: d.dbhM == null ? 0 : (d.dbhM! * 100).round().clamp(5, 400),
       heightM: d.heightM?.round() ?? 0,
-      communitySize: 0,
+      communitySize: d.adopterCount,
       baseOrnaments: 0,
       thirsty: false,
       backendId: d.id,
@@ -268,11 +301,38 @@ class RatschStore extends ChangeNotifier {
   }
 
   static const _treeNames = [
-    'Vroni', 'Sepp', 'Resi', 'Wastl', 'Kathi', 'Gustl', 'Burgi', 'Hias',
-    'Loisl', 'Zenzi', 'Toni', 'Leni', 'Xaver', 'Wiggerl', 'Fanny',
-    'Schorsch', 'Moni', 'Beni', 'Rosl', 'Ferdl', 'Gretl', 'Quirin', 'Hanni',
-    'Lorenz', 'Traudl', 'Maxl', 'Afra', 'Bartl', 'Kreszenz', 'Vinzenz',
-    'Walburga', 'Gori',
+    'Vroni',
+    'Sepp',
+    'Resi',
+    'Wastl',
+    'Kathi',
+    'Gustl',
+    'Burgi',
+    'Hias',
+    'Loisl',
+    'Zenzi',
+    'Toni',
+    'Leni',
+    'Xaver',
+    'Wiggerl',
+    'Fanny',
+    'Schorsch',
+    'Moni',
+    'Beni',
+    'Rosl',
+    'Ferdl',
+    'Gretl',
+    'Quirin',
+    'Hanni',
+    'Lorenz',
+    'Traudl',
+    'Maxl',
+    'Afra',
+    'Bartl',
+    'Kreszenz',
+    'Vinzenz',
+    'Walburga',
+    'Gori',
   ];
 
   static String _commonName(String latin) {
@@ -386,11 +446,61 @@ class RatschStore extends ChangeNotifier {
   // Actions
   // ---------------------------------------------------------------------------
 
-  void adopt(String treeId) {
-    final old = adoptedTree;
-    if (old != null) old.communitySize = math.max(0, old.communitySize - 1);
+  /// One person, one tree: you have to [leave] your tree before adopting
+  /// another one.
+  ///
+  /// Logged in, backend trees are adopted with `POST /trees/<id>/adopt`.
+  /// Throws [StateError] if you already adopted another tree and
+  /// [ApiException] if the request fails.
+  Future<void> adopt(String treeId) async {
+    if (adoptedTreeId == treeId) return;
+    if (adoptedTreeId != null) {
+      throw StateError(
+        'Leave ${adoptedTree!.name} before adopting another tree',
+      );
+    }
+    final t = tree(treeId);
+    if (usesRemote && t.backendId != null) {
+      final json = await remote!.api.adoptTree(t.backendId!);
+      t.communitySize = json['adopter_count'] as int? ?? t.communitySize + 1;
+    } else {
+      t.communitySize++;
+    }
     adoptedTreeId = treeId;
-    tree(treeId).communitySize++;
+    notifyListeners();
+  }
+
+  /// Leaves your adopted tree, so you can adopt another one
+  /// (`DELETE /trees/<id>/adopt` for backend trees when logged in).
+  Future<void> leave() async {
+    final old = adoptedTree;
+    if (old == null) return;
+    if (usesRemote && old.backendId != null) {
+      await remote!.api.unadoptTree(old.backendId!);
+    }
+    old.communitySize = math.max(0, old.communitySize - 1);
+    adoptedTreeId = null;
+    notifyListeners();
+  }
+
+  /// Takes over the adoption saved on the backend (`adopted_tree_id` of
+  /// `GET /auth/me`) after logging in, loading that tree if needed.
+  Future<void> syncAdoption(int? backendId) async {
+    if (backendId == null) {
+      if (adoptedTreeId != null) {
+        adoptedTreeId = null;
+        notifyListeners();
+      }
+      return;
+    }
+    var t = _remoteTrees[backendId];
+    if (t == null && remote != null) {
+      final d = DataTree.fromJson(await remote!.api.tree(backendId));
+      if (d == null) return;
+      t = _remoteTrees[backendId] ??= _fromData(d);
+    }
+    if (t == null) return;
+    adoptedTreeId = t.id;
     notifyListeners();
   }
 
@@ -777,12 +887,7 @@ class RatschStore extends ChangeNotifier {
     );
 
     // A few metres from tree 546, so it is in reach right away.
-    userLocation = offsetM(
-      startTreeLocation.lat,
-      startTreeLocation.lon,
-      3,
-      -4,
-    );
+    userLocation = offsetM(startTreeLocation.lat, startTreeLocation.lon, 3, -4);
 
     _seedShops([demoTree, ottilie, mia, luis]);
     for (final t in trees) {

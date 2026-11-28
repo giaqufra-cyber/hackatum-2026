@@ -365,11 +365,7 @@ class StaticCityMap extends StatelessWidget {
                 ),
               ),
             ),
-            const Positioned(
-              right: 0,
-              bottom: 0,
-              child: MapAttribution(),
-            ),
+            const Positioned(right: 0, bottom: 0, child: MapAttribution()),
           ],
         );
       },
