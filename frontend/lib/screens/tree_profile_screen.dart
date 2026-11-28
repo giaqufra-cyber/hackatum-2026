@@ -1,142 +1,341 @@
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
+import '../data/models.dart';
+import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/munich_map.dart';
+import '../widgets/tree_illustration.dart';
+import 'give_flow_screen.dart';
+import 'take_flow_screen.dart';
 
-/// "Tree Profile": hero photo, stats, story, people rooted here and the
-/// latest wall post.
-class TreeProfileScreen extends StatefulWidget {
-  const TreeProfileScreen({
-    super.key,
-    required this.tree,
-    required this.rooted,
-    required this.wall,
-    this.onBack,
-    this.onOpenWall,
-    this.onConnect,
-  });
+/// Screen 2 — Tree profile: illustration with ornaments, facts, thirst,
+/// community, hanging gifts, partner shop, latest notes and "Unterm Baum".
+class TreeProfileScreen extends StatelessWidget {
+  const TreeProfileScreen({super.key, required this.treeId, this.onBack});
 
-  final TreeInfo tree;
-  final bool rooted;
-  final WallStore wall;
+  final String treeId;
   final VoidCallback? onBack;
-  final VoidCallback? onOpenWall;
-  final VoidCallback? onConnect;
 
-  @override
-  State<TreeProfileScreen> createState() => _TreeProfileScreenState();
-}
+  void _give(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => GiveFlowScreen(treeId: treeId)),
+  );
 
-class _TreeProfileScreenState extends State<TreeProfileScreen> {
-  bool _favorite = false;
-
-  void _toast(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
+  void _take(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => TakeFlowScreen(treeId: treeId)),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.tree;
+    final store = RatschScope.of(context);
+    final t = store.tree(treeId);
+    final ornaments = store.ornaments(t);
+    final lit = store.isLit(t);
+    final adopted = store.adoptedTreeId == t.id;
+    final hanging = store.hangingFor(t.id);
+    final notes = store.notesFor(t.id);
+    final dist = store.distanceToM(t);
+
     return CustomScrollView(
       slivers: [
-        SliverAppBar(
-          expandedHeight: 250,
-          pinned: true,
-          backgroundColor: WurzelColors.forest,
-          foregroundColor: Colors.white,
-          automaticallyImplyLeading: false,
-          titleSpacing: 12,
-          title: Row(
-            children: [
-              CircleIconButton(
-                icon: Icons.arrow_back,
-                tooltip: 'Back',
-                onTap: widget.onBack,
+        SliverToBoxAdapter(
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: lit
+                    ? const [Color(0xFF1E3A2A), Color(0xFF3B5E3A)]
+                    : const [Color(0xFFDCE9F2), Color(0xFFEFF3E2)],
               ),
-              const Spacer(),
-              CircleIconButton(
-                icon: Icons.ios_share,
-                tooltip: 'Share',
-                onTap: () => _toast('Link to ${t.title} copied'),
-              ),
-              const SizedBox(width: 8),
-              CircleIconButton(
-                icon: _favorite ? Icons.favorite : Icons.favorite_border,
-                tooltip: 'Favourite',
-                color: _favorite ? const Color(0xFFC0504D) : WurzelColors.ink,
-                onTap: () => setState(() => _favorite = !_favorite),
-              ),
-            ],
-          ),
-          flexibleSpace: FlexibleSpaceBar(
-            background: Stack(
-              fit: StackFit.expand,
-              children: [
-                PhotoPlaceholder(colors: t.photo, radius: 0),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x00000000), Color(0xB3102A14)],
-                      stops: [0.45, 1],
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Row(
+                      children: [
+                        CircleIconButton(
+                          icon: Icons.map_outlined,
+                          tooltip: 'Back to map',
+                          onTap: onBack,
+                        ),
+                        const Spacer(),
+                        InfoChip(
+                          icon: lit ? Icons.auto_awesome : Icons.park,
+                          label: lit
+                              ? 'Lit up'
+                              : '$ornaments / ${RatschStore.lightUpThreshold} ornaments',
+                          background: lit ? RatschColors.gold : Colors.white,
+                          foreground: RatschColors.forestDark,
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          const InfoChip(
-                            icon: Icons.favorite,
-                            label: 'Alive & thriving',
-                            foreground: WurzelColors.forest,
-                          ),
-                          InfoChip(
-                            label: 'ID ${t.id}',
-                            background: Colors.white.withValues(alpha: 0.2),
-                            foreground: Colors.white,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        t.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${t.latin} • ${t.location}',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      ),
-                    ],
+                  SizedBox(
+                    height: 230,
+                    child: TreeIllustration(
+                      key: ValueKey('tree-${t.id}-$ornaments'),
+                      ornamentColors: store.ornamentColors(t),
+                      threshold: RatschStore.lightUpThreshold,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-            child: ListenableBuilder(
-              listenable: widget.wall,
-              builder: (context, _) => _content(t),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.title,
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                              height: 1.1,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${t.latin} · ${t.place ?? t.district} · ${t.id}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: RatschColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _AdoptButton(
+                      adopted: adopted,
+                      onTap: adopted
+                          ? null
+                          : () => _confirmAdopt(context, store, t),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    InfoChip(
+                      icon: Icons.directions_walk,
+                      label:
+                          '${formatDistance(dist)} · ${walkMinutes(dist)} min walk',
+                      background: RatschColors.mint,
+                      foreground: RatschColors.forest,
+                    ),
+                    InfoChip(
+                      icon: Icons.people_outline,
+                      label: '${t.communitySize} neighbours adopted ${t.name}',
+                      background: RatschColors.mint,
+                      foreground: RatschColors.forest,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _StatTile(
+                      icon: Icons.park_outlined,
+                      value: t.species,
+                      label: 'Species',
+                    ),
+                    const SizedBox(width: 8),
+                    _StatTile(
+                      icon: Icons.history,
+                      value: '~${t.ageYears}',
+                      label: 'Years',
+                    ),
+                    const SizedBox(width: 8),
+                    _StatTile(
+                      icon: Icons.height,
+                      value: '${t.heightM} m',
+                      label: 'Height',
+                    ),
+                    const SizedBox(width: 8),
+                    _StatTile(
+                      icon: t.thirsty
+                          ? Icons.water_drop
+                          : Icons.water_drop_outlined,
+                      value: t.thirsty ? 'Thirsty' : 'Fine',
+                      label: 'Water',
+                      highlight: t.thirsty,
+                    ),
+                  ],
+                ),
+                if (t.thirsty) ...[
+                  const SizedBox(height: 8),
+                  const Panel(
+                    color: Color(0xFFE8F1F9),
+                    borderColor: Color(0xFFC7DDF0),
+                    padding: EdgeInsets.all(10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.water_drop,
+                          size: 16,
+                          color: Color(0xFF2F74C0),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'No rain for 8 days. Watering is a Time gift — bring a can!',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                _ThresholdBar(ornaments: ornaments, name: t.name),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _give(context),
+                        icon: const Icon(Icons.volunteer_activism, size: 18),
+                        label: const Text('Give'),
+                        style: pillButton(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: hanging.isEmpty
+                            ? null
+                            : () => _take(context),
+                        icon: const Icon(Icons.redeem, size: 18),
+                        label: Text(
+                          hanging.isEmpty
+                              ? 'Nothing hanging'
+                              : 'Take a gift (${hanging.length})',
+                        ),
+                        style: pillButton(background: GiftTier.thing.color),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                SectionHeader('Hanging gifts', icon: Icons.redeem),
+                const SizedBox(height: 8),
+                if (!t.hasPartner)
+                  const Text(
+                    'Thing gifts need a partner shop nearby. Words and Time gifts '
+                    'always work.',
+                    style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                  )
+                else if (hanging.isEmpty)
+                  const Text(
+                    'Nothing hanging right now. Hang a Brezn for a stranger?',
+                    style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                  )
+                else
+                  for (final g in hanging) ...[
+                    _HangingTile(
+                      gift: g,
+                      shop: store.shop(g.shopId!),
+                      now: store.now,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                const SizedBox(height: 14),
+                SectionHeader('Partner shop', icon: Icons.storefront),
+                const SizedBox(height: 8),
+                if (t.hasPartner)
+                  for (final s in store.shopsFor(t).take(2)) ...[
+                    _ShopTile(shop: s, distanceM: store.shopDistanceM(t, s)),
+                    const SizedBox(height: 8),
+                  ]
+                else
+                  _NoPartnerCard(
+                    treeName: t.name,
+                    onTap: () => showToast(
+                      context,
+                      'Thanks! We will reach out to shops near ${t.name}.',
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                _UntermBaum(
+                  tree: t,
+                  lit: lit,
+                  missing: RatschStore.lightUpThreshold - ornaments,
+                ),
+                const SizedBox(height: 22),
+                SectionHeader('Latest notes', icon: Icons.chat_bubble_outline),
+                const SizedBox(height: 8),
+                if (notes.isEmpty)
+                  Text(
+                    'No notes yet — be the first to leave ${t.name} a few words.',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: RatschColors.muted,
+                    ),
+                  ),
+                for (final g in notes.take(8)) ...[
+                  NoteCard(
+                    gift: g.isHanging ? _hiddenNote(g) : g,
+                    onReview: (confirm) {
+                      store.review(g, confirm: confirm);
+                      showToast(
+                        context,
+                        confirm
+                            ? 'Confirmed — thanks, neighbour!'
+                            : 'Flagged for review',
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (t.story != null) ...[
+                  const SizedBox(height: 14),
+                  SectionHeader(
+                    'About ${t.name}',
+                    icon: Icons.menu_book_outlined,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.story!,
+                    style: const TextStyle(fontSize: 13.5, height: 1.45),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 13,
+                      color: RatschColors.muted,
+                    ),
+                    SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Tree data: OpenStreetMap / city tree register (species, age and height partly estimated)',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: RatschColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
@@ -144,178 +343,156 @@ class _TreeProfileScreenState extends State<TreeProfileScreen> {
     );
   }
 
-  Widget _content(TreeInfo t) {
-    final posts = widget.wall.postsFor(t.id);
-    final latest = posts.isEmpty ? null : posts.first;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            InfoChip(
-              icon: Icons.directions_walk,
-              label: '${t.distanceM}m away • ${t.walkMinutes} min walk',
-              background: WurzelColors.mint,
-              foreground: WurzelColors.forest,
-            ),
-            InfoChip(
-              icon: Icons.people_outline,
-              label: '${t.rootedCount} rooted',
-              background: WurzelColors.mint,
-              foreground: WurzelColors.forest,
-            ),
-          ],
+  /// Hanging gifts keep their note secret until someone takes them.
+  Gift _hiddenNote(Gift g) => Gift(
+    id: g.id,
+    treeId: g.treeId,
+    tier: g.tier,
+    author: g.author,
+    note: 'The note is revealed to whoever takes this gift.',
+    createdAt: g.createdAt,
+    item: g.item,
+    shopId: g.shopId,
+  );
+
+  void _confirmAdopt(BuildContext context, RatschStore store, RatschTree t) {
+    final current = store.adoptedTree;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Adopt ${t.name}?'),
+        content: Text(
+          current == null
+              ? 'One person, one tree. ${t.name} becomes your tree and you join '
+                    'a community of ${t.communitySize} neighbours.'
+              : 'One person, one tree. You will leave ${current.name} and join '
+                    "${t.name}'s community.",
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            _StatTile(icon: Icons.height, value: '${t.heightM} m', label: 'Height'),
-            const SizedBox(width: 8),
-            _StatTile(icon: Icons.history, value: '~${t.ageYears}', label: 'Age (yrs)'),
-            const SizedBox(width: 8),
-            _StatTile(icon: Icons.eco_outlined, value: t.health, label: 'Health'),
-            const SizedBox(width: 8),
-            _StatTile(icon: Icons.co2, value: '${t.co2Kg}kg', label: 'CO₂ / yr'),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Text(t.story, style: const TextStyle(fontSize: 13.5, height: 1.45)),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            const Icon(Icons.info_outline, size: 13, color: WurzelColors.muted),
-            const SizedBox(width: 4),
-            const Expanded(
-              child: Text(
-                'Source: Munich open tree cadastre • Last synced 3d ago',
-                style: TextStyle(fontSize: 10.5, color: WurzelColors.muted),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => _toast('Thanks — we will check this tree'),
-              child: const Text(
-                'Report',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: WurzelColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const Divider(height: 28, color: WurzelColors.line),
-        SectionHeader('Rooted here', action: 'View all', onAction: () {}),
-        const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: VisitorStack(
-            count: t.rootedCount,
-            label: 'people connected here',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Not now'),
           ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            for (var i = 0; i < 3; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: _PersonCard(
-                  person: people[i],
-                  onSayHi: () => _toast('You waved at ${people[i].name} 👋'),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 18),
-        SectionHeader(
-          'Latest from the wall',
-          action: 'Open wall »',
-          onAction: widget.onOpenWall,
-        ),
-        const SizedBox(height: 8),
-        if (latest != null)
-          MessageCard(
-            post: latest,
-            onLike: () => widget.wall.toggleLike(latest),
-            onJoin: () => widget.wall.toggleJoin(latest),
-            onReply: widget.onOpenWall,
-          )
-        else
+          FilledButton(
+            onPressed: () {
+              store.adopt(t.id);
+              Navigator.pop(ctx);
+              showToast(context, '${t.name} is now your tree');
+            },
+            child: const Text('Adopt'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdoptButton extends StatelessWidget {
+  const _AdoptButton({required this.adopted, this.onTap});
+  final bool adopted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap ?? () {},
+      icon: Icon(
+        adopted ? Icons.favorite : Icons.favorite_border,
+        size: 16,
+        color: adopted ? const Color(0xFFC0504D) : RatschColors.forest,
+      ),
+      label: Text(adopted ? 'Your tree' : 'Adopt'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: RatschColors.forest,
+        side: const BorderSide(color: RatschColors.line),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+class _ThresholdBar extends StatelessWidget {
+  const _ThresholdBar({required this.ornaments, required this.name});
+  final int ornaments;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    const threshold = RatschStore.lightUpThreshold;
+    final missing = threshold - ornaments;
+    return Panel(
+      color: missing <= 0 ? const Color(0xFFFFF4D6) : Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            missing <= 0
+                ? '$name is lit up! Unterm Baum sessions are unlocked.'
+                : missing == 1
+                ? '1 more gift and $name lights up'
+                : '$missing more gifts until $name lights up',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (ornaments / threshold).clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: RatschColors.line,
+              color: missing <= 0 ? RatschColors.gold : RatschColors.leaf,
+            ),
+          ),
+          const SizedBox(height: 6),
           const Text(
-            'No stories yet — be the first to leave one.',
-            style: TextStyle(fontSize: 12, color: WurzelColors.muted),
+            'Every gift — words, time or a thing — hangs one ornament on the tree.',
+            style: TextStyle(fontSize: 11, color: RatschColors.muted),
           ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 46,
-          child: FilledButton.icon(
-            onPressed: widget.rooted ? widget.onOpenWall : widget.onConnect,
-            icon: Icon(
-              widget.rooted ? Icons.edit_outlined : Icons.lock_outline,
-              size: 18,
-            ),
-            label: Text(
-              widget.rooted
-                  ? 'Leave a message for ${t.name}'
-                  : 'Walk to ${t.name} to unlock',
-            ),
-            style: FilledButton.styleFrom(
-              backgroundColor: WurzelColors.forest,
-              foregroundColor: Colors.white,
-              textStyle: const TextStyle(fontWeight: FontWeight.w700),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(23),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          widget.rooted
-              ? 'You are rooted here — messages unlocked'
-              : 'Messages unlock within 25m of the tree',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 11, color: WurzelColors.muted),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.value, required this.label});
+  const _StatTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.highlight = false,
+  });
   final IconData icon;
   final String value;
   final String label;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
+    final fg = highlight ? const Color(0xFF2F74C0) : RatschColors.forest;
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
         decoration: BoxDecoration(
-          color: WurzelColors.mint,
+          color: highlight ? const Color(0xFFDDEBF6) : RatschColors.mint,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
           children: [
-            Icon(icon, size: 18, color: WurzelColors.forest),
+            Icon(icon, size: 18, color: fg),
             const SizedBox(height: 4),
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w800,
-                color: WurzelColors.ink,
               ),
             ),
             Text(
               label,
-              style: const TextStyle(fontSize: 10, color: WurzelColors.muted),
+              style: const TextStyle(fontSize: 10, color: RatschColors.muted),
             ),
           ],
         ),
@@ -324,50 +501,328 @@ class _StatTile extends StatelessWidget {
   }
 }
 
-class _PersonCard extends StatelessWidget {
-  const _PersonCard({required this.person, required this.onSayHi});
-  final Person person;
-  final VoidCallback onSayHi;
+class _HangingTile extends StatelessWidget {
+  const _HangingTile({
+    required this.gift,
+    required this.shop,
+    required this.now,
+  });
+  final Gift gift;
+  final PartnerShop shop;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFBF6E6),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: WurzelColors.sandDark),
-      ),
-      child: Column(
+    return Panel(
+      padding: const EdgeInsets.all(10),
+      child: Row(
         children: [
-          Avatar(person, size: 40),
-          const SizedBox(height: 6),
-          Text(
-            person.name,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: WurzelColors.ink,
+          TierBadge(gift, size: 38),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${gift.item!.label} at ${shop.name}',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  'From ${gift.author} · ${timeAgo(gift.createdAt, now)} · with a note',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: RatschColors.muted,
+                  ),
+                ),
+              ],
             ),
           ),
-          Text(
-            person.role,
-            style: const TextStyle(fontSize: 10.5, color: WurzelColors.muted),
+          const Icon(Icons.mail_outline, size: 18, color: RatschColors.muted),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShopTile extends StatelessWidget {
+  const _ShopTile({required this.shop, required this.distanceM});
+  final PartnerShop shop;
+  final double distanceM;
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      padding: const EdgeInsets.all(10),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: RatschColors.mint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(shop.kind.icon, size: 20, color: RatschColors.forest),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 28,
-            child: FilledButton(
-              onPressed: onSayHi,
-              style: FilledButton.styleFrom(
-                backgroundColor: WurzelColors.forest,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-              ),
-              child: const Text('Say hi'),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  shop.name,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  '${shop.kind.label} · ${formatDistance(distanceM)} · ${shop.address}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: RatschColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  shop.items
+                      .map((i) => '${i.label} ${i.priceLabel}')
+                      .join('  ·  '),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _NoPartnerCard extends StatelessWidget {
+  const _NoPartnerCard({required this.treeName, required this.onTap});
+  final String treeName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      color: const Color(0xFFFBEBD3),
+      borderColor: const Color(0xFFF0D3A6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.search, size: 16, color: RatschColors.warn),
+              SizedBox(width: 6),
+              Text(
+                'Looking for a partner shop',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: RatschColors.warn,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'No bakery, café or kiosk within 300 m of $treeName has joined yet.',
+            style: const TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: onTap,
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              foregroundColor: RatschColors.warn,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: const Text('I know a shop nearby →'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UntermBaum extends StatelessWidget {
+  const _UntermBaum({
+    required this.tree,
+    required this.lit,
+    required this.missing,
+  });
+  final RatschTree tree;
+  final bool lit;
+  final int missing;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    final sessions = store.gatheringsFor(tree.id);
+    return Panel(
+      color: lit ? const Color(0xFFFFF8E6) : Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                lit ? Icons.celebration : Icons.lock_outline,
+                size: 18,
+                color: lit ? RatschColors.amber : RatschColors.muted,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Unterm Baum',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (lit)
+                TextButton.icon(
+                  onPressed: () => _newSession(context, store),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Post a session'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: RatschColors.forest,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (!lit)
+            Text(
+              'Small community sessions at the tree — tea, guitar, yoga. Unlocks '
+              'when ${tree.name} lights up ($missing more '
+              '${missing == 1 ? 'gift' : 'gifts'}).',
+              style: const TextStyle(fontSize: 12, color: RatschColors.muted),
+            )
+          else if (sessions.isEmpty)
+            const Text(
+              'No sessions yet. Invite your neighbours for tea!',
+              style: TextStyle(fontSize: 12, color: RatschColors.muted),
+            )
+          else
+            for (final g in sessions)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: RatschColors.mint,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        g.kind.icon,
+                        size: 19,
+                        color: RatschColors.forest,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            g.title,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${g.when} · by ${g.host} · ${g.going} going',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: RatschColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: () => store.toggleJoin(g),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: g.joined
+                            ? RatschColors.forest
+                            : RatschColors.mint,
+                        foregroundColor: g.joined
+                            ? Colors.white
+                            : RatschColors.forest,
+                        visualDensity: VisualDensity.compact,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(g.joined ? 'Going' : 'Join'),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  void _newSession(BuildContext context, RatschStore store) {
+    var kind = GatheringKind.tea;
+    final when = TextEditingController(text: 'Saturday · 15:00');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('Session under ${tree.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final k in GatheringKind.values)
+                    ChoiceChip(
+                      label: Text(k.label),
+                      avatar: Icon(k.icon, size: 16),
+                      selected: kind == k,
+                      onSelected: (_) => setLocal(() => kind = k),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: when,
+                decoration: const InputDecoration(labelText: 'When'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                store.addGathering(
+                  tree.id,
+                  Gathering(
+                    kind: kind,
+                    title: '${kind.label} under ${tree.name}',
+                    when: when.text.trim().isEmpty ? 'Soon' : when.text.trim(),
+                    host: store.me,
+                  ),
+                );
+                Navigator.pop(ctx);
+              },
+              child: const Text('Post'),
+            ),
+          ],
+        ),
       ),
     );
   }

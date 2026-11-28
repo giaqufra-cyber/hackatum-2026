@@ -1,37 +1,41 @@
 import 'package:flutter/material.dart';
 
-import 'data/mock_data.dart';
-import 'screens/connect_unlock_screen.dart';
-import 'screens/explore_map_screen.dart';
-import 'screens/message_wall_screen.dart';
+import 'data/store.dart';
+import 'screens/city_dashboard_screen.dart';
+import 'screens/map_screen.dart';
+import 'screens/merchant_screen.dart';
 import 'screens/tree_profile_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
 
 void main() {
-  runApp(const WurzelApp());
+  runApp(RatschApp(store: RatschStore()));
 }
 
-class WurzelApp extends StatelessWidget {
-  const WurzelApp({super.key, this.simulateWalk = true});
+class RatschApp extends StatelessWidget {
+  const RatschApp({super.key, required this.store, this.playActivation = true});
 
-  /// Disable in tests so no periodic timer is left running.
-  final bool simulateWalk;
+  final RatschStore store;
+
+  /// Animate the map filling with trees on start (off in tests).
+  final bool playActivation;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Wurzel',
-      debugShowCheckedModeBanner: false,
-      theme: buildWurzelTheme(),
-      scrollBehavior: const _NoStretchScrollBehavior(),
-      home: HomeShell(simulateWalk: simulateWalk),
+    return RatschScope(
+      store: store,
+      child: MaterialApp(
+        title: 'Ratsch-Baum',
+        debugShowCheckedModeBanner: false,
+        theme: buildRatschTheme(),
+        scrollBehavior: const _NoStretchScrollBehavior(),
+        home: HomeShell(playActivation: playActivation),
+      ),
     );
   }
 }
 
-/// App-wide scrolling: no Android stretch/glow overscroll effect and no
-/// iOS bounce. Content stops hard at the edges instead of being stretched.
+/// No stretch/glow overscroll and no bounce.
 class _NoStretchScrollBehavior extends MaterialScrollBehavior {
   const _NoStretchScrollBehavior();
 
@@ -40,92 +44,63 @@ class _NoStretchScrollBehavior extends MaterialScrollBehavior {
     BuildContext context,
     Widget child,
     ScrollableDetails details,
-  ) =>
-      child;
+  ) => child;
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) =>
       const ClampingScrollPhysics();
 }
 
-/// Bottom-nav shell. Holds app state shared by the tabs: the selected tree,
-/// which trees the user has rooted at, and the wall posts.
+/// Bottom-nav shell: Map, Tree, Shop (merchant view) and City (dashboard).
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, this.simulateWalk = true});
+  const HomeShell({super.key, this.playActivation = true});
 
-  final bool simulateWalk;
+  final bool playActivation;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _explore = 0;
-  static const _treeTab = 1;
-  static const _connect = 2;
-  static const _wallTab = 3;
+  static const _map = 0;
+  static const _tree = 1;
 
-  int _index = _explore;
-  TreeInfo _tree = stina;
-  final Set<String> _rooted = {};
-  final WallStore _wall = WallStore();
-
-  @override
-  void dispose() {
-    _wall.dispose();
-    super.dispose();
-  }
+  int _index = _map;
+  String? _selectedId;
+  String? _treeId;
 
   void _go(int i) => setState(() => _index = i);
 
-  void _openTree(TreeInfo tree) => setState(() {
-        _tree = tree;
-        _index = _treeTab;
-      });
+  void _openTree(String id) => setState(() {
+    _treeId = id;
+    _selectedId = id;
+    _index = _tree;
+  });
 
   @override
   Widget build(BuildContext context) {
-    final rooted = _rooted.contains(_tree.id);
-    final Widget body = switch (_index) {
-      _explore => ExploreMapScreen(
-          rootedTreeIds: _rooted,
-          onOpenTree: _openTree,
-        ),
-      _treeTab => TreeProfileScreen(
-          key: ValueKey('tree-${_tree.id}'),
-          tree: _tree,
-          rooted: rooted,
-          wall: _wall,
-          onBack: () => _go(_explore),
-          onOpenWall: () => _go(_wallTab),
-          onConnect: () => _go(_connect),
-        ),
-      _connect => ConnectUnlockScreen(
-          key: ValueKey('connect-${_tree.id}'),
-          treeName: _tree.name,
-          visitorsNearby: _tree.nearbyNow,
-          simulateWalk: widget.simulateWalk,
-          initiallyRooted: rooted,
-          onRooted: () => setState(() => _rooted.add(_tree.id)),
-          onClose: () => _go(_treeTab),
-          onUnlocked: () => _go(_wallTab),
-          onSuggestTree: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Suggest a tree — coming soon')),
-          ),
-        ),
-      _ => MessageWallScreen(
-          key: ValueKey('wall-${_tree.id}'),
-          tree: _tree,
-          rooted: rooted,
-          wall: _wall,
-          onBack: () => _go(_treeTab),
-          onConnect: () => _go(_connect),
-        ),
-    };
-
+    final store = RatschScope.of(context);
+    final treeId = _treeId ?? store.adoptedTreeId ?? store.demoTree.id;
     return Scaffold(
-      body: body,
-      bottomNavigationBar: WurzelBottomNav(currentIndex: _index, onTap: _go),
+      body: IndexedStack(
+        index: _index,
+        children: [
+          MapScreen(
+            selectedId: _selectedId,
+            onSelect: (id) => setState(() => _selectedId = id),
+            onOpenTree: _openTree,
+            playActivation: widget.playActivation,
+          ),
+          TreeProfileScreen(
+            key: ValueKey('tree-$treeId'),
+            treeId: treeId,
+            onBack: () => _go(_map),
+          ),
+          const MerchantScreen(),
+          const CityDashboardScreen(),
+        ],
+      ),
+      bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),
     );
   }
 }

@@ -1,0 +1,401 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../data/models.dart';
+import '../data/store.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/proximity.dart';
+import '../widgets/tree_illustration.dart';
+
+/// Screen 4 — Take flow: GPS check → pick a hanging gift → read the donor's
+/// note and get a 30-minute code for the partner shop.
+class TakeFlowScreen extends StatefulWidget {
+  const TakeFlowScreen({super.key, required this.treeId});
+  final String treeId;
+
+  @override
+  State<TakeFlowScreen> createState() => _TakeFlowScreenState();
+}
+
+class _TakeFlowScreenState extends State<TakeFlowScreen> {
+  bool _atTree = false;
+  String? _giftId;
+  Claim? _claim;
+
+  void _take(RatschStore store) {
+    try {
+      final claim = store.take(_giftId!);
+      setState(() => _claim = claim);
+    } on StateError catch (e) {
+      showToast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    final t = store.tree(widget.treeId);
+    final claim = _claim;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(claim == null ? 'Take a gift from ${t.name}' : 'Your gift'),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+      body: SafeArea(
+        child: claim != null
+            ? _Ticket(
+                claim: claim,
+                shop: store.shop(claim.gift.shopId!),
+                treeName: t.name,
+              )
+            : _chooser(store, t),
+      ),
+    );
+  }
+
+  Widget _chooser(RatschStore store, RatschTree t) {
+    final cooldown = store.claimCooldownLeft;
+    final hanging = store.hangingFor(t.id);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        const Text(
+          'Hanging gifts are for anyone under the tree. No questions asked, '
+          'no proof of need. One per person per week.',
+          style: TextStyle(fontSize: 13, color: RatschColors.muted),
+        ),
+        const SizedBox(height: 12),
+        if (cooldown != null) ...[
+          Panel(
+            color: const Color(0xFFFBEBD3),
+            borderColor: const Color(0xFFF0D3A6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'You already took a gift this week',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: RatschColors.warn,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Next one in ${cooldown.inDays > 0 ? '${cooldown.inDays} days' : '${cooldown.inHours} hours'}. '
+                  'Leave some for your neighbours — or hang one yourself!',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                TextButton(
+                  onPressed: store.resetWeeklyLimit,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: RatschColors.warn,
+                  ),
+                  child: const Text('Demo: reset weekly limit'),
+                ),
+              ],
+            ),
+          ),
+        ] else ...[
+          ProximityGate(
+            treeName: t.name,
+            onChanged: (inside) => setState(() => _atTree = inside),
+          ),
+          const SizedBox(height: 16),
+          SectionHeader('Hanging on ${t.name}', icon: Icons.redeem),
+          const SizedBox(height: 8),
+          if (hanging.isEmpty)
+            const Text(
+              'Someone was faster — nothing is hanging right now.',
+              style: TextStyle(color: RatschColors.muted),
+            ),
+          for (final g in hanging) ...[
+            _GiftOption(
+              gift: g,
+              shop: store.shop(g.shopId!),
+              selected: _giftId == g.id,
+              enabled: _atTree,
+              onTap: () => setState(() => _giftId = g.id),
+            ),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed:
+                _atTree &&
+                    _giftId != null &&
+                    hanging.any((g) => g.id == _giftId)
+                ? () => _take(store)
+                : null,
+            icon: const Icon(Icons.redeem),
+            label: Text(
+              _atTree ? 'Take it & read the note' : 'Get within 15 m first',
+            ),
+            style: pillButton(background: GiftTier.thing.color),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GiftOption extends StatelessWidget {
+  const _GiftOption({
+    required this.gift,
+    required this.shop,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+  final Gift gift;
+  final PartnerShop shop;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: Material(
+        color: selected ? const Color(0xFFF8E1DA) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? GiftTier.thing.color : RatschColors.line,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                TierBadge(gift, size: 42),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        gift.item!.label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'at ${shop.name} · ${shop.address}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: RatschColors.muted,
+                        ),
+                      ),
+                      const Text(
+                        'Comes with a sealed note',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: RatschColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: selected ? GiftTier.thing.color : RatschColors.muted,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The donor's note plus the code to show at the shop, with a live countdown.
+class _Ticket extends StatefulWidget {
+  const _Ticket({
+    required this.claim,
+    required this.shop,
+    required this.treeName,
+  });
+  final Claim claim;
+  final PartnerShop shop;
+  final String treeName;
+
+  @override
+  State<_Ticket> createState() => _TicketState();
+}
+
+class _TicketState extends State<_Ticket> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    final c = widget.claim;
+    final g = c.gift;
+    final left = c.expiresAt.difference(store.now);
+    final expired = c.isExpired(store.now);
+    final mm = left.inMinutes.clamp(0, 99).toString().padLeft(2, '0');
+    final ss = (left.inSeconds % 60).clamp(0, 59).toString().padLeft(2, '0');
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        // Donor's note.
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF8E6),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: RatschColors.sandDark),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Avatar(g.author, size: 28),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${g.author} left you a ${g.item!.label} at ${widget.treeName}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '“${g.note}”',
+                style: const TextStyle(
+                  fontSize: 18,
+                  height: 1.4,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        // Code.
+        Panel(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              if (c.redeemed) ...[
+                const Icon(
+                  Icons.check_circle,
+                  size: 56,
+                  color: RatschColors.leaf,
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Redeemed — enjoy!',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Why not leave a few words for the next person?',
+                  style: TextStyle(color: RatschColors.muted),
+                ),
+              ] else ...[
+                Opacity(
+                  opacity: expired ? 0.2 : 1,
+                  child: PseudoQr(c.code, size: 150),
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  c.code,
+                  style: TextStyle(
+                    fontSize: 30,
+                    letterSpacing: 2,
+                    fontWeight: FontWeight.w900,
+                    color: expired ? RatschColors.muted : RatschColors.ink,
+                    decoration: expired ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                InfoChip(
+                  icon: expired
+                      ? Icons.timer_off_outlined
+                      : Icons.timer_outlined,
+                  label: expired ? 'Code expired' : 'Valid for $mm:$ss',
+                  background: expired
+                      ? const Color(0xFFF3D9D3)
+                      : RatschColors.mint,
+                  foreground: expired
+                      ? GiftTier.thing.color
+                      : RatschColors.forest,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Panel(
+          child: Row(
+            children: [
+              Icon(widget.shop.kind.icon, color: RatschColors.forest),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Show this code at ${widget.shop.name}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      widget.shop.address,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: RatschColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: pillButton(),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}

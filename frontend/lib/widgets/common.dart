@@ -1,107 +1,48 @@
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
+import '../data/models.dart';
+import '../data/store.dart';
 import '../theme.dart';
 
-/// Round avatar with an initial (photo placeholder).
+/// Round avatar with an initial.
 class Avatar extends StatelessWidget {
-  const Avatar(this.person, {super.key, this.size = 32, this.border = false});
+  const Avatar(this.name, {super.key, this.size = 32});
 
-  final Person person;
+  final String name;
   final double size;
-  final bool border;
+
+  static const _palette = [
+    Color(0xFF8A6D4B),
+    Color(0xFFB0735A),
+    Color(0xFF5E7C55),
+    Color(0xFF6B7F99),
+    Color(0xFF9A6E8F),
+    Color(0xFFC08A3E),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final anonymous = name == 'Anonymous';
+    final color = name == 'You'
+        ? RatschColors.forest
+        : anonymous
+        ? const Color(0xFF9A9A8E)
+        : _palette[name.codeUnits.fold(0, (a, b) => a + b) % _palette.length];
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: person.color,
-        shape: BoxShape.circle,
-        border: border ? Border.all(color: Colors.white, width: 2) : null,
-      ),
-      child: Text(
-        person.initial,
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: size * 0.42,
-        ),
-      ),
-    );
-  }
-}
-
-/// Overlapping avatars + "+N" bubble + label ("128 connected here").
-class VisitorStack extends StatelessWidget {
-  const VisitorStack({
-    super.key,
-    required this.count,
-    this.label = 'connected here',
-    this.size = 24,
-    this.dark = false,
-  });
-
-  final int count;
-  final String label;
-  final double size;
-  final bool dark;
-
-  @override
-  Widget build(BuildContext context) {
-    const shown = 3;
-    final overlap = size * 0.62;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: overlap * shown + size,
-          height: size,
-          child: Stack(
-            children: [
-              for (var i = 0; i < shown; i++)
-                Positioned(
-                  left: i * overlap,
-                  child: Avatar(people[i], size: size, border: true),
-                ),
-              Positioned(
-                left: shown * overlap,
-                child: Container(
-                  width: size,
-                  height: size,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: dark ? Colors.white : WurzelColors.forest,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                  ),
-                  child: Text(
-                    '+${(count - shown).clamp(0, 999)}',
-                    style: TextStyle(
-                      fontSize: size * 0.3,
-                      fontWeight: FontWeight.w800,
-                      color: dark ? WurzelColors.forest : Colors.white,
-                    ),
-                  ),
-                ),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      child: anonymous
+          ? Icon(Icons.person_outline, size: size * 0.55, color: Colors.white)
+          : Text(
+              name.isEmpty ? '?' : name[0].toUpperCase(),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: size * 0.42,
               ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            '$count $label',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: dark ? Colors.white70 : WurzelColors.muted,
             ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -113,7 +54,7 @@ class InfoChip extends StatelessWidget {
     required this.label,
     this.icon,
     this.background = Colors.white,
-    this.foreground = WurzelColors.ink,
+    this.foreground = RatschColors.ink,
   });
 
   final String label;
@@ -136,12 +77,15 @@ class InfoChip extends StatelessWidget {
             Icon(icon, size: 13, color: foreground),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: foreground,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: foreground,
+              ),
             ),
           ),
         ],
@@ -150,63 +94,7 @@ class InfoChip extends StatelessWidget {
   }
 }
 
-/// Tree marker for maps, optionally with a dark label above it.
-class TreePin extends StatelessWidget {
-  const TreePin({super.key, this.label, this.size = 28, this.muted = false});
-
-  final String? label;
-  final double size;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (label != null) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: WurzelColors.forestDark,
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: Text(
-              label!,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-        ],
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: muted ? Colors.white : WurzelColors.forest,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: muted ? WurzelColors.line : Colors.white,
-              width: 2,
-            ),
-            boxShadow: const [
-              BoxShadow(color: Color(0x26000000), blurRadius: 5),
-            ],
-          ),
-          child: Icon(
-            Icons.park,
-            size: size * 0.55,
-            color: muted ? WurzelColors.forest : Colors.white,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Gradient "photo" placeholder until real images exist.
+/// Gradient "photo" placeholder (mock in-app camera shots).
 class PhotoPlaceholder extends StatelessWidget {
   const PhotoPlaceholder({
     super.key,
@@ -241,7 +129,11 @@ class PhotoPlaceholder extends StatelessWidget {
           builder: (context, c) {
             final s = (c.biggest.shortestSide * 0.45).clamp(14.0, 120.0);
             return Center(
-              child: Icon(icon, size: s, color: Colors.white.withValues(alpha: 0.35)),
+              child: Icon(
+                icon,
+                size: s,
+                color: Colors.white.withValues(alpha: 0.4),
+              ),
             );
           },
         ),
@@ -250,26 +142,37 @@ class PhotoPlaceholder extends StatelessWidget {
   }
 }
 
-/// "Title ........ Action »" row.
+/// "Title ........ Action" row.
 class SectionHeader extends StatelessWidget {
-  const SectionHeader(this.title, {super.key, this.action, this.onAction});
+  const SectionHeader(
+    this.title, {
+    super.key,
+    this.action,
+    this.onAction,
+    this.icon,
+  });
 
   final String title;
   final String? action;
   final VoidCallback? onAction;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
+        if (icon != null) ...[
+          Icon(icon, size: 16, color: RatschColors.forest),
+          const SizedBox(width: 6),
+        ],
         Expanded(
           child: Text(
             title,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: WurzelColors.ink,
+              color: RatschColors.ink,
             ),
           ),
         ),
@@ -284,7 +187,7 @@ class SectionHeader extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: WurzelColors.forest,
+                  color: RatschColors.forest,
                 ),
               ),
             ),
@@ -294,188 +197,43 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// A post on a tree's wall.
-class MessageCard extends StatelessWidget {
-  const MessageCard({
+/// White card with a thin border.
+class Panel extends StatelessWidget {
+  const Panel({
     super.key,
-    required this.post,
-    required this.onLike,
-    this.onJoin,
-    this.onReply,
+    required this.child,
+    this.padding = const EdgeInsets.all(12),
+    this.color = Colors.white,
+    this.borderColor = RatschColors.line,
   });
 
-  final Post post;
-  final VoidCallback onLike;
-  final VoidCallback? onJoin;
-  final VoidCallback? onReply;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color color;
+  final Color borderColor;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: color,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: WurzelColors.line),
+        border: Border.all(color: borderColor),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (post.photo != null)
-            PhotoPlaceholder(
-              colors: post.photo!,
-              icon: Icons.local_cafe_outlined,
-              radius: 0,
-              height: 120,
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Avatar(post.author, size: 30),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            post.author.name,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: WurzelColors.ink,
-                            ),
-                          ),
-                          Text(
-                            post.meta,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              color: WurzelColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!post.isMeetup) _LikeIcon(post: post, onTap: onLike),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(post.text, style: const TextStyle(fontSize: 13, height: 1.4)),
-                const SizedBox(height: 8),
-                if (post.isMeetup)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 34,
-                          child: FilledButton.icon(
-                            onPressed: onJoin,
-                            icon: Icon(
-                              post.joined ? Icons.check : Icons.event_outlined,
-                              size: 16,
-                            ),
-                            label: Text(post.joined ? 'Joined' : 'Join meetup'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: post.joined
-                                  ? WurzelColors.forest
-                                  : WurzelColors.mint,
-                              foregroundColor: post.joined
-                                  ? Colors.white
-                                  : WurzelColors.forest,
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: WurzelColors.line),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: _LikeIcon(post: post, onTap: onLike),
-                      ),
-                    ],
-                  )
-                else
-                  Row(
-                    children: [
-                      Icon(
-                        post.liked ? Icons.favorite : Icons.favorite_border,
-                        size: 14,
-                        color: post.liked ? const Color(0xFFC0504D) : WurzelColors.muted,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${post.likes}',
-                        style: const TextStyle(fontSize: 11, color: WurzelColors.muted),
-                      ),
-                      const SizedBox(width: 14),
-                      InkWell(
-                        onTap: onReply,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.chat_bubble_outline,
-                                size: 13, color: WurzelColors.muted),
-                            const SizedBox(width: 3),
-                            Text(
-                              post.replies > 0 ? 'Reply · ${post.replies}' : 'Reply',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: WurzelColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      child: child,
     );
   }
 }
 
-class _LikeIcon extends StatelessWidget {
-  const _LikeIcon({required this.post, required this.onTap});
-  final Post post;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      visualDensity: VisualDensity.compact,
-      iconSize: 18,
-      tooltip: post.liked ? 'Unlike' : 'Like',
-      icon: Icon(
-        post.liked ? Icons.favorite : Icons.favorite_border,
-        color: post.liked ? const Color(0xFFC0504D) : WurzelColors.muted,
-      ),
-    );
-  }
-}
-
-/// White circular icon button used on photo headers and maps.
+/// White circular icon button used on headers and maps.
 class CircleIconButton extends StatelessWidget {
   const CircleIconButton({
     super.key,
     required this.icon,
     this.onTap,
     this.tooltip,
-    this.color = WurzelColors.ink,
+    this.color = RatschColors.ink,
     this.background = Colors.white,
   });
 
@@ -496,12 +254,209 @@ class CircleIconButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: SizedBox(
-          width: 34,
-          height: 34,
-          child: Icon(icon, size: 18, color: color),
+          width: 38,
+          height: 38,
+          child: Icon(icon, size: 19, color: color),
         ),
       ),
     );
     return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }
+
+/// Round icon in the gift tier's colour.
+class TierBadge extends StatelessWidget {
+  const TierBadge(this.gift, {super.key, this.size = 30});
+
+  final Gift gift;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon =
+        gift.item?.icon ??
+        gift.care?.icon ??
+        gift.report?.icon ??
+        gift.tier.icon;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: gift.tier.color.withValues(alpha: 0.15),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: size * 0.55, color: gift.tier.color),
+    );
+  }
+}
+
+/// A note (or care action / report) left at a tree. Care actions show their
+/// in-app photo and can be confirmed or flagged by neighbours.
+class NoteCard extends StatelessWidget {
+  const NoteCard({super.key, required this.gift, this.onReview});
+
+  final Gift gift;
+  final void Function(bool confirm)? onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (gift.hasPhoto)
+            ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(13),
+              ),
+              child: Stack(
+                children: [
+                  PhotoPlaceholder(
+                    colors: gift.care == CareAction.water
+                        ? const [
+                            Color(0xFF9FC8E8),
+                            Color(0xFF4E7A3A),
+                            Color(0xFF2B4A22),
+                          ]
+                        : const [
+                            Color(0xFFD8C6A0),
+                            Color(0xFF8A7650),
+                            Color(0xFF4E7A3A),
+                          ],
+                    icon: gift.care?.icon ?? Icons.photo_camera,
+                    radius: 0,
+                    height: 96,
+                  ),
+                  const Positioned(
+                    left: 8,
+                    bottom: 8,
+                    child: InfoChip(
+                      icon: Icons.photo_camera,
+                      label: 'In-app photo · GPS verified',
+                      background: Color(0xCCFFFFFF),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Avatar(gift.author, size: 30),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            gift.author,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            '${gift.headline} · ${timeAgo(gift.createdAt, store.now)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: RatschColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TierBadge(gift, size: 28),
+                  ],
+                ),
+                if (gift.note.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    gift.note,
+                    style: const TextStyle(fontSize: 13.5, height: 1.4),
+                  ),
+                ],
+                if (gift.isCare) ...[
+                  const SizedBox(height: 8),
+                  _ReviewRow(gift: gift, onReview: onReview),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReviewRow extends StatelessWidget {
+  const _ReviewRow({required this.gift, this.onReview});
+  final Gift gift;
+  final void Function(bool confirm)? onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final bonus = gift.confirmations >= RatschStore.confirmationsForBonus;
+    return Row(
+      children: [
+        Icon(
+          bonus ? Icons.verified : Icons.verified_outlined,
+          size: 15,
+          color: bonus ? RatschColors.leaf : RatschColors.muted,
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            bonus
+                ? 'Confirmed by ${gift.confirmations} neighbours · +1 bonus ornament'
+                : 'Confirmed by ${gift.confirmations} · bonus at '
+                      '${RatschStore.confirmationsForBonus}',
+            style: const TextStyle(fontSize: 11, color: RatschColors.muted),
+          ),
+        ),
+        if (gift.author != 'You' && !gift.reviewedByMe && onReview != null) ...[
+          TextButton(
+            onPressed: () => onReview!(true),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: RatschColors.forest,
+            ),
+            child: const Text('Confirm'),
+          ),
+          TextButton(
+            onPressed: () => onReview!(false),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: RatschColors.muted,
+            ),
+            child: const Text('Flag'),
+          ),
+        ] else if (gift.reviewedByMe)
+          const Text(
+            'Thanks!',
+            style: TextStyle(fontSize: 11, color: RatschColors.forest),
+          ),
+      ],
+    );
+  }
+}
+
+void showToast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+ButtonStyle pillButton({Color? background, Color? foreground}) =>
+    FilledButton.styleFrom(
+      backgroundColor: background ?? RatschColors.forest,
+      foregroundColor: foreground ?? Colors.white,
+      minimumSize: const Size(0, 48),
+      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    );

@@ -2,22 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-class WurzelNavItem {
-  const WurzelNavItem(this.label, this.icon);
+class RatschNavItem {
+  const RatschNavItem(this.label, this.icon);
   final String label;
   final IconData icon;
 }
 
-const wurzelNavItems = [
-  WurzelNavItem('Explore', Icons.map_outlined),
-  WurzelNavItem('Tree', Icons.eco_outlined),
-  WurzelNavItem('Connect', Icons.wifi_tethering),
-  WurzelNavItem('Wall', Icons.chat_bubble_outline),
+const ratschNavItems = [
+  RatschNavItem('Map', Icons.map_outlined),
+  RatschNavItem('Tree', Icons.park_outlined),
+  RatschNavItem('Shop', Icons.storefront_outlined),
+  RatschNavItem('City', Icons.insights_outlined),
 ];
 
 /// Bottom navigation: selected tab gets a filled forest pill and a dot.
-class WurzelBottomNav extends StatelessWidget {
-  const WurzelBottomNav({
+class RatschBottomNav extends StatelessWidget {
+  const RatschBottomNav({
     super.key,
     required this.currentIndex,
     required this.onTap,
@@ -31,7 +31,7 @@ class WurzelBottomNav extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(top: BorderSide(color: WurzelColors.line)),
+        border: Border(top: BorderSide(color: RatschColors.line)),
       ),
       child: SafeArea(
         top: false,
@@ -39,10 +39,10 @@ class WurzelBottomNav extends StatelessWidget {
           height: 68,
           child: Row(
             children: [
-              for (var i = 0; i < wurzelNavItems.length; i++)
+              for (var i = 0; i < ratschNavItems.length; i++)
                 Expanded(
                   child: _NavButton(
-                    item: wurzelNavItems[i],
+                    item: ratschNavItems[i],
                     selected: i == currentIndex,
                     onTap: () => onTap(i),
                   ),
@@ -62,7 +62,7 @@ class _NavButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final WurzelNavItem item;
+  final RatschNavItem item;
   final bool selected;
   final VoidCallback onTap;
 
@@ -78,13 +78,13 @@ class _NavButton extends StatelessWidget {
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
-              color: selected ? WurzelColors.forest : Colors.transparent,
+              color: selected ? RatschColors.forest : Colors.transparent,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Icon(
               item.icon,
               size: 20,
-              color: selected ? Colors.white : WurzelColors.muted,
+              color: selected ? Colors.white : RatschColors.muted,
             ),
           ),
           const SizedBox(height: 4),
@@ -93,7 +93,7 @@ class _NavButton extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? WurzelColors.ink : WurzelColors.muted,
+              color: selected ? RatschColors.ink : RatschColors.muted,
             ),
           ),
           const SizedBox(height: 3),
@@ -104,7 +104,7 @@ class _NavButton extends StatelessWidget {
               width: 4,
               height: 4,
               decoration: const BoxDecoration(
-                color: WurzelColors.forest,
+                color: RatschColors.forest,
                 shape: BoxShape.circle,
               ),
             ),
