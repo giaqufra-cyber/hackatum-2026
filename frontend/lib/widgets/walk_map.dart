@@ -191,7 +191,8 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
     );
     // Keep the world point that was under the fingers under the fingers.
     final anchor = _Camera(_startCenter, _startMpp, _size).toWorld(_startFocal);
-    final center = anchor - (d.localFocalPoint - _size.center(Offset.zero)) * mpp;
+    final center =
+        anchor - (d.localFocalPoint - _size.center(Offset.zero)) * mpp;
     _ctl._set(center, mpp);
   }
 
@@ -203,7 +204,10 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
       WalkMapController.minMpp,
       WalkMapController.maxMpp,
     );
-    _ctl._set(anchor - (e.localPosition - _size.center(Offset.zero)) * mpp, mpp);
+    _ctl._set(
+      anchor - (e.localPosition - _size.center(Offset.zero)) * mpp,
+      mpp,
+    );
   }
 
   Offset? _doubleTapPos;
@@ -230,15 +234,17 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
     _walkTo = cam.toWorld(screenPos);
     final dist = (_walkTo - _walkFrom).distance;
     _walk
-      ..duration = Duration(milliseconds: (300 + dist * 1.2).clamp(300, 2500).round())
+      ..duration = Duration(
+        milliseconds: (300 + dist * 1.2).clamp(300, 2500).round(),
+      )
       ..forward(from: 0);
   }
 
   void _onWalkTick() {
     final t = Curves.easeInOut.transform(_walk.value);
-    RatschScope.read(context).moveUser(
-      WorldProjection.toLatLon(Offset.lerp(_walkFrom, _walkTo, t)!),
-    );
+    RatschScope.read(
+      context,
+    ).moveUser(WorldProjection.toLatLon(Offset.lerp(_walkFrom, _walkTo, t)!));
   }
 
   @override
@@ -293,10 +299,12 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
 
     final reveal = widget.reveal?.value ?? 1;
     if (reveal < 1) {
-      trees = (trees.toList()
-            ..sort((a, b) => store.distanceToM(a).compareTo(store.distanceToM(b))))
-          .take((trees.length * reveal).round())
-          .toList();
+      trees =
+          (trees.toList()..sort(
+                (a, b) => store.distanceToM(a).compareTo(store.distanceToM(b)),
+              ))
+              .take((trees.length * reveal).round())
+              .toList();
     }
 
     final user = cam.latLon(store.userLocation.lat, store.userLocation.lon);
@@ -558,7 +566,11 @@ class _MapLabel extends StatelessWidget {
         color: Colors.white.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(8),
         boxShadow: const [
-          BoxShadow(color: Color(0x14000000), blurRadius: 4, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: Row(

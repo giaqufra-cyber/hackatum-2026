@@ -11,6 +11,7 @@ from auth import current_user
 from db import Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
 from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
+from weather_scene import KINDS as WEATHER_KINDS
 
 
 app = Flask(__name__)
@@ -89,7 +90,16 @@ def get_tree_model(tree_id):
     if detail not in DETAIL_LEVELS:
         abort(400, f"detail must be one of: {', '.join(DETAIL_LEVELS)}")
     ground = request.args.get("ground", "true").lower() not in ("false", "0", "no")
-    return Response(build_stylized_glb(tree, detail, ground), mimetype="model/gltf-binary")
+    weather = request.args.get("weather") or None
+    if weather is not None and weather not in WEATHER_KINDS:
+        abort(400, f"weather must be one of: {', '.join(WEATHER_KINDS)}")
+    try:
+        intensity = float(request.args.get("intensity", 0.6))
+    except ValueError:
+        abort(400, "intensity must be a number between 0 and 1")
+    night = request.args.get("night", "false").lower() in ("true", "1", "yes")
+    glb = build_stylized_glb(tree, detail, ground, weather, intensity, night)
+    return Response(glb, mimetype="model/gltf-binary")
 
 
 @app.post("/trees")

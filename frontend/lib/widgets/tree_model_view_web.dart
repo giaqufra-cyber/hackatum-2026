@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
 import '../data/auth.dart';
+import '../data/weather.dart';
 import '../theme.dart';
 
 /// Web: downloads the model with the auth token, hands it to a
@@ -13,9 +14,13 @@ class TreeModelView extends StatefulWidget {
     super.key,
     required this.backendId,
     required this.fallback,
+    this.weather,
   });
 
   final int backendId;
+
+  /// Adds the animated low-poly sky for this weather to the model.
+  final Weather? weather;
 
   /// Shown while loading fails (offline, not logged in, …).
   final Widget fallback;
@@ -25,30 +30,42 @@ class TreeModelView extends StatefulWidget {
 }
 
 class _TreeModelViewState extends State<TreeModelView> {
-  /// Blob URLs per backend tree id, so a model (~20 MB) is downloaded once
+  /// Blob URLs per backend tree id and weather, so each is downloaded once
   /// per session.
-  static final Map<int, Future<String>> _cache = {};
+  static final Map<String, Future<String>> _cache = {};
 
   late Future<String> _url;
 
   @override
   void initState() {
     super.initState();
-    _url = _load(context, widget.backendId);
+    _url = _load(context, widget.backendId, widget.weather);
   }
 
-  static Future<String> _load(BuildContext context, int id) {
+  static Future<String> _load(BuildContext context, int id, Weather? w) {
     final api = AuthScope.read(context).api;
-    return _cache[id] ??= api.treeModel(id).then((bytes) {
-      final blob = web.Blob(
-        <JSAny>[bytes.toJS].toJS,
-        web.BlobPropertyBag(type: 'model/gltf-binary'),
-      );
-      return web.URL.createObjectURL(blob);
-    })..catchError((Object _) {
-      _cache.remove(id); // retry next time
-      return '';
-    });
+    final key = w == null
+        ? '$id'
+        : '$id-${w.apiName}-${w.isDay ? 'day' : 'night'}-${w.intensity}';
+    return _cache[key] ??=
+        api
+            .treeModel(
+              id,
+              weather: w?.apiName,
+              intensity: w?.intensity,
+              night: !(w?.isDay ?? true),
+            )
+            .then((bytes) {
+              final blob = web.Blob(
+                <JSAny>[bytes.toJS].toJS,
+                web.BlobPropertyBag(type: 'model/gltf-binary'),
+              );
+              return web.URL.createObjectURL(blob);
+            })
+          ..catchError((Object _) {
+            _cache.remove(key); // retry next time
+            return '';
+          });
   }
 
   @override
@@ -82,9 +99,19 @@ class _TreeModelViewState extends State<TreeModelView> {
               ..setAttribute('src', url)
               ..setAttribute('alt', '3D scan of the tree')
               ..setAttribute('camera-controls', '')
+              // Same camera limits as on Android/iOS: free spin, limited
+              // tilt, no panning.
+              ..setAttribute('min-camera-orbit', 'auto 45deg auto')
+              ..setAttribute('max-camera-orbit', 'auto 95deg auto')
+              ..setAttribute('disable-pan', '')
               ..setAttribute('auto-rotate', '')
+              // Plays the weather animation (rain, snow, drifting clouds, …)
+              ..setAttribute('autoplay', '')
               ..setAttribute('shadow-intensity', '1')
-              ..setAttribute('exposure', '1.1')
+              ..setAttribute(
+                'exposure',
+                widget.weather?.isDay == false ? '0.6' : '1.1',
+              )
               ..setAttribute('interaction-prompt', 'none');
             el.style
               ..width = '100%'

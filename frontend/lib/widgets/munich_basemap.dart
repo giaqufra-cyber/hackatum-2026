@@ -77,10 +77,9 @@ class MunichBasemap {
         (bounds.center.dx / _cellM).floor(),
         (bounds.center.dy / _cellM).floor(),
       );
-      final cell = cells.putIfAbsent(cls, () => {}).putIfAbsent(
-        key,
-        () => _Cell(bounds),
-      );
+      final cell = cells
+          .putIfAbsent(cls, () => {})
+          .putIfAbsent(key, () => _Cell(bounds));
       cell.path.addPath(path, Offset.zero);
       cell.bounds = cell.bounds.expandToInclude(bounds);
     }

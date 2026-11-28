@@ -12,17 +12,26 @@ const apiBaseUrl = String.fromEnvironment(
 
 /// A user as returned by the backend (`/auth/login`, `/auth/me`).
 class ApiUser {
-  const ApiUser({required this.id, required this.username, this.isAdmin = false});
+  const ApiUser({
+    required this.id,
+    required this.username,
+    this.isAdmin = false,
+    this.adoptedTreeId,
+  });
 
   factory ApiUser.fromJson(Map<String, dynamic> json) => ApiUser(
     id: json['id'] as int,
     username: json['username'] as String,
     isAdmin: json['is_admin'] as bool? ?? false,
+    adoptedTreeId: json['adopted_tree_id'] as int?,
   );
 
   final int id;
   final String username;
   final bool isAdmin;
+
+  /// Backend id of the tree this user adopted (at most one), or null.
+  final int? adoptedTreeId;
 }
 
 /// Error from the backend, with a message that can be shown to the user.
@@ -83,10 +92,38 @@ class ApiClient {
     return json.cast<Map<String, dynamic>>();
   }
 
-  /// `GET /trees/<id>/model` → the tree's 3D model as binary glTF (`.glb`,
-  /// around 20 MB). Needs a token.
-  Future<Uint8List> treeModel(int id) async {
-    final request = http.Request('GET', Uri.parse('$baseUrl/trees/$id/model'));
+  /// `GET /trees/<id>` → the raw tree JSON. Needs a token.
+  Future<Map<String, dynamic>> tree(int id) async =>
+      await _send('GET', '/trees/$id') as Map<String, dynamic>;
+
+  /// `POST /trees/<id>/adopt` → the tree JSON with its new `adopter_count`.
+  /// Throws [ApiException] with status 409 if the user already adopted a
+  /// different tree.
+  Future<Map<String, dynamic>> adoptTree(int id) async {
+    final json =
+        await _send('POST', '/trees/$id/adopt') as Map<String, dynamic>;
+    return json['tree'] as Map<String, dynamic>;
+  }
+
+  /// `DELETE /trees/<id>/adopt`.
+  Future<void> unadoptTree(int id) => _send('DELETE', '/trees/$id/adopt');
+
+  /// `GET /trees/<id>/model` → the tree's low-poly 3D model as binary glTF
+  /// (`.glb`, around 0.5 MB). With [weather] (e.g. `rain`, see backend/API.md)
+  /// it comes with an animated low-poly sky. Needs a token.
+  Future<Uint8List> treeModel(
+    int id, {
+    String? weather,
+    double? intensity,
+    bool night = false,
+  }) async {
+    final query = weather == null
+        ? ''
+        : '?${Uri(queryParameters: {'weather': weather, if (intensity != null) 'intensity': intensity.toStringAsFixed(2), 'night': '$night'}).query}';
+    final request = http.Request(
+      'GET',
+      Uri.parse('$baseUrl/trees/$id/model$query'),
+    );
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     final http.Response response;
     try {
@@ -110,12 +147,11 @@ class ApiClient {
     String username,
     String password,
   ) async {
-    final json =
-        await _send('POST', path, body: {
-              'username': username,
-              'password': password,
-            })
-            as Map<String, dynamic>;
+    final json = await _send(
+      'POST',
+      path,
+      body: {'username': username, 'password': password},
+    ) as Map<String, dynamic>;
     return (
       json['token'] as String,
       ApiUser.fromJson(json['user'] as Map<String, dynamic>),
@@ -153,7 +189,10 @@ class ApiClient {
 
   /// Flask returns errors as HTML pages; the message sits in the first <p>.
   static String _errorMessage(http.Response response) {
-    final match = RegExp(r'<p>(.*?)</p>', dotAll: true).firstMatch(response.body);
+    final match = RegExp(
+      r'<p>(.*?)</p>',
+      dotAll: true,
+    ).firstMatch(response.body);
     final text = match?.group(1)?.trim();
     if (text != null && text.isNotEmpty) return _unescape(text);
     return switch (response.statusCode) {

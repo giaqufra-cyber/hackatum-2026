@@ -9,9 +9,9 @@ import '../widgets/common.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  static void open(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
-  );
+  static void open(BuildContext context) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
 
   /// Closes every pushed page, then signs out so AuthGate shows the login.
   static Future<void> _leave(BuildContext context) async {

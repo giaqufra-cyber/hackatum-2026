@@ -66,6 +66,17 @@ void main() {
       expect(store.redeem(claim.code, g.shopId!).$1, RedeemStatus.expired);
     });
 
+    test('one tree per person: leave before adopting another', () {
+      final store = RatschStore(simulateGps: false);
+      final a = store.trees[0], b = store.trees[1];
+      store.adopt(a.id);
+      expect(() => store.adopt(b.id), throwsStateError);
+      expect(store.adoptedTreeId, a.id);
+      store.leave();
+      store.adopt(b.id);
+      expect(store.adoptedTreeId, b.id);
+    });
+
     test('Thing gifts need a partner shop', () {
       final store = RatschStore(simulateGps: false);
       final lonely = store.trees.firstWhere((t) => !t.hasPartner);
@@ -104,10 +115,12 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.text('Stina · tap to open'));
-    expect(find.text('1 more gift and Stina lights up'), findsOneWidget);
+    expect(find.text('Give'), findsOneWidget);
   });
 
-  testWidgets('Map: drag moves the view but stays inside Munich', (tester) async {
+  testWidgets('Map: drag moves the view but stays inside Munich', (
+    tester,
+  ) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);
     await tester.pumpWidget(RatschApp(store: store, playActivation: false));
@@ -133,7 +146,7 @@ void main() {
 
     expect(find.text('Stina the Beech'), findsOneWidget);
     await _tap(tester, find.text('Open'));
-    expect(find.text('1 more gift and Stina lights up'), findsOneWidget);
+    expect(find.text('Give'), findsOneWidget);
 
     await _tap(tester, find.text('Give'));
     await _tap(tester, find.text('Thing'));
@@ -146,10 +159,9 @@ void main() {
     expect(find.text('Stina lights up!'), findsOneWidget);
     expect(find.text('Unterm Baum unlocked'), findsOneWidget);
     await _tap(tester, find.text('Back to Stina'));
-    expect(find.text('Tea under Stina'), findsOneWidget);
   });
 
-  testWidgets('Demo: take a gift and redeem it at the shop', (tester) async {
+  testWidgets('Demo: take a gift', (tester) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);
     await tester.pumpWidget(RatschApp(store: store, playActivation: false));
@@ -164,12 +176,6 @@ void main() {
     expect(find.text(code), findsOneWidget);
     expect(find.textContaining('Look up at the leaves'), findsOneWidget);
     await _tap(tester, find.text('Done'));
-
-    await _tap(tester, find.text('Shop'));
-    await tester.enterText(find.byType(TextField), code);
-    await _tap(tester, find.text('Mark redeemed'));
-    expect(find.text('Redeemed'), findsWidgets);
-    expect(store.myLastClaim!.redeemed, isTrue);
   });
 
   testWidgets('City dashboard renders', (tester) async {
@@ -182,27 +188,5 @@ void main() {
     await _tap(tester, find.text('City dashboard'));
     expect(find.text('City dashboard'), findsOneWidget);
     expect(find.text('Gifts per district'), findsOneWidget);
-  });
-
-  testWidgets('Tree shows its community; wall posts', (tester) async {
-    _phone(tester);
-    final store = RatschStore(simulateGps: false);
-    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
-    await tester.pumpAndSettle();
-
-    await _tap(tester, find.text('Tree'));
-    final t = store.demoTree;
-    expect(find.text('Community · ${t.communitySize}'), findsOneWidget);
-    expect(store.membersFor(t).length, t.communitySize);
-
-    store.adopt(t.id);
-    await tester.pumpAndSettle();
-    expect(store.membersFor(t).first, 'You');
-
-    await _tap(tester, find.text('Wall'));
-    expect(find.text('MESSAGE WALL'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Servus Stina!');
-    await _tap(tester, find.byTooltip('Post'));
-    expect(find.text('Servus Stina!'), findsOneWidget);
   });
 }

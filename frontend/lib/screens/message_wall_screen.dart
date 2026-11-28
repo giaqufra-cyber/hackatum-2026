@@ -179,7 +179,11 @@ class _WallHeader extends StatelessWidget {
                       color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(Icons.park, color: Colors.white, size: 30),
+                    child: const Icon(
+                      Icons.park,
+                      color: Colors.white,
+                      size: 30,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -417,7 +421,11 @@ class _LockedComposer extends StatelessWidget {
 }
 
 class _PostCard extends StatelessWidget {
-  const _PostCard({required this.post, required this.now, required this.onLike});
+  const _PostCard({
+    required this.post,
+    required this.now,
+    required this.onLike,
+  });
   final WallPost post;
   final DateTime now;
   final VoidCallback onLike;
@@ -454,7 +462,9 @@ class _PostCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      pinned ? 'Pinned · house rules' : timeAgo(post.createdAt, now),
+                      pinned
+                          ? 'Pinned · house rules'
+                          : timeAgo(post.createdAt, now),
                       style: TextStyle(fontSize: 11, color: sub),
                     ),
                   ],

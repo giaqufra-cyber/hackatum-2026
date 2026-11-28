@@ -1,4 +1,3 @@
-
 import 'package:flutter/widgets.dart';
 
 import 'api.dart';
@@ -17,6 +16,7 @@ class DataTree {
     this.dbhM,
     this.crownDiameterM,
     this.hasModel = false,
+    this.adopterCount = 0,
   });
 
   /// Null when the tree has no coordinates (it can't be shown on a map).
@@ -33,6 +33,7 @@ class DataTree {
       dbhM: (json['dbh'] as num?)?.toDouble(),
       crownDiameterM: (json['crown_diameter_max'] as num?)?.toDouble(),
       hasModel: json['has_model'] as bool? ?? false,
+      adopterCount: json['adopter_count'] as int? ?? 0,
     );
   }
 
@@ -48,6 +49,9 @@ class DataTree {
   final double? dbhM;
   final double? crownDiameterM;
   final bool hasModel;
+
+  /// How many users adopted this tree.
+  final int adopterCount;
 }
 
 /// Loads [DataTree]s for the visible map area on demand.
@@ -115,7 +119,8 @@ class DataTreeStore extends ChangeNotifier {
       _tiles[key] = [
         for (final j in json)
           if (DataTree.fromJson(j) case final t?)
-            if ((t.lon / tileDeg).floor() == x && (t.lat / tileDeg).floor() == y)
+            if ((t.lon / tileDeg).floor() == x &&
+                (t.lat / tileDeg).floor() == y)
               t,
       ];
       _failedAt.remove(key);
@@ -140,7 +145,10 @@ class DataTreeStore extends ChangeNotifier {
     for (var x = x0; x <= x1; x++) {
       for (var y = y0; y <= y1; y++) {
         for (final t in _tiles[(x, y)] ?? const <DataTree>[]) {
-          if (t.lat >= south && t.lat <= north && t.lon >= west && t.lon <= east) {
+          if (t.lat >= south &&
+              t.lat <= north &&
+              t.lon >= west &&
+              t.lon <= east) {
             out.add(t);
           }
         }

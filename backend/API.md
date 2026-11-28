@@ -210,6 +210,11 @@ Download a 3D model of the tree as a binary glTF file (`.glb`, content type `mod
 | `style` | `realistic` (default), `cute`       | Which model to return |
 | `detail` | `low`, `medium`, `high`            | Polygon density of `cute` models; default is `DEFAULT_DETAIL` in `stylize.py` (ignored for `realistic`) |
 | `ground` | `true` (default), `false`          | `cute` only: stand the tree on a small grass tile with flowers |
+| `weather` | `clear`, `partly_cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | `cute` only: add an animated low-poly sky in the same style (clouds, sun or moon, rain, snow, fog, lightning). Leave out for just the tree |
+| `intensity` | `0`–`1` (default `0.6`)          | With `weather`: how hard it rains or snows |
+| `night` | `true`, `false` (default)          | With `weather`: a moon and stars instead of the sun on clear nights |
+
+With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s; play it with `<model-viewer autoplay>`). It adds about 10–60 % to the file size.
 
 - **`realistic`:** the scanned model from `MODELS_DIR`. Only available when `has_model` is `true`. Large (around 20 MB), with two meshes: bark and leaves.
 - **`cute`:** a low-poly toy version generated from the tree's measurements. Available for **every** tree and generated on request. Size and speed depend on `detail`:
