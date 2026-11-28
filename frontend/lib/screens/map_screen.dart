@@ -86,9 +86,14 @@ class _MapScreenState extends State<MapScreen>
     setState(() => _following = true);
     _shownAt = null;
     _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
+    await store.resumeGps(); // ends a teleport, asks the phone for a fresh fix
+    if (!mounted) return;
     if (!store.gpsLive) {
       final reason = store.gpsStatus ?? 'No GPS signal';
-      showToast(context, 'No GPS position ($reason). Showing the demo position.');
+      showToast(
+        context,
+        'No GPS position ($reason). Showing the demo position.',
+      );
     }
   }
 
