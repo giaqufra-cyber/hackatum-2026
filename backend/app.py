@@ -11,12 +11,14 @@ import gifts
 import messages
 import notifications
 import tree_chat
+import tree_memory
 import weather
 from auth import current_user
 from db import Notification, Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
 from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, MODEL_MODES, base_season,
                              build_stylized_glb, resolve_mode)
+from weather_scene import KINDS as WEATHER_KINDS
 
 
 app = Flask(__name__)
@@ -34,6 +36,7 @@ app.register_blueprint(gifts.bp)
 app.register_blueprint(messages.bp)
 app.register_blueprint(notifications.bp)
 app.register_blueprint(tree_chat.bp)
+app.register_blueprint(tree_memory.bp)
 app.register_blueprint(weather.bp)
 db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
@@ -104,7 +107,16 @@ def get_tree_model(tree_id):
         mode = resolve_mode(requested_mode)
     except ValueError as exc:
         abort(400, str(exc))
-    response = Response(build_stylized_glb(tree, detail, ground, mode=mode),
+    sky = request.args.get("weather") or None  # e.g. the `kind` from GET /weather
+    if sky is not None and sky not in WEATHER_KINDS:
+        abort(400, f"weather must be one of: {', '.join(WEATHER_KINDS)}")
+    try:
+        intensity = float(request.args.get("intensity", 0.6))
+    except ValueError:
+        abort(400, "intensity must be a number between 0 and 1")
+    night = request.args.get("night", "false").lower() in ("true", "1", "yes")
+    response = Response(build_stylized_glb(tree, detail, ground, mode=mode, weather=sky,
+                                           intensity=intensity, night=night),
                         mimetype="model/gltf-binary",
                         headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode})
     response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode"]

@@ -125,8 +125,6 @@ class TreeProfileScreen extends StatelessWidget {
                     TreeWeatherView(
                       key: ValueKey('weather-${t.backendId}'),
                       backendId: t.backendId!,
-                      lat: t.lat,
-                      lon: t.lon,
                       fallback: illustration,
                     )
                   else
@@ -144,13 +142,13 @@ class TreeProfileScreen extends StatelessWidget {
                       bottom: 74,
                       child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
                     ),
-                  // Show / hide the speech bubbles (top right; the weather
-                  // chip is top left).
-                  const Positioned(
-                    top: 8,
-                    right: 20,
-                    child: TreeChatBubbleToggle(),
-                  ),
+                    // Show / hide the speech bubbles (top right; the weather
+                    // chip is top left).
+                    const Positioned(
+                      top: 8,
+                      right: 20,
+                      child: TreeChatBubbleToggle(),
+                    ),
                     // The chat bar, at the bottom of the tree view.
                     Positioned(
                       left: 22,
@@ -226,13 +224,13 @@ class TreeProfileScreen extends StatelessWidget {
                               color: RatschColors.muted,
                             ),
                           ),
-                        if (t.introduction?.trim().isNotEmpty ?? false) ...[
-                          const SizedBox(height: 8),
-                          _Introduction(
-                            key: ValueKey('intro-${t.id}'),
-                            text: t.introduction!.trim(),
-                          ),
-                        ],
+                          if (t.introduction?.trim().isNotEmpty ?? false) ...[
+                            const SizedBox(height: 8),
+                            _Introduction(
+                              key: ValueKey('intro-${t.id}'),
+                              text: t.introduction!.trim(),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           CommunityRow(tree: t),
                           if (hanging.isNotEmpty) ...[

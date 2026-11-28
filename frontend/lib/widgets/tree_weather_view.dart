@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../data/auth.dart';
 import '../data/weather.dart';
 import 'tree_model_view.dart';
 
-/// The tree's 3D model (`GET /trees/<id>/model`) in front of a flat sky
-/// coloured for the current weather at ([lat], [lon]), with a weather chip.
+/// The tree's 3D model (`GET /trees/<id>/model`) with the current weather
+/// (`GET /weather`) built in: low-poly clouds, sun or moon, rain, snow, fog or
+/// lightning, animated. The sky behind it takes a matching flat colour, and a
+/// chip shows the temperature.
 ///
 /// Tap the weather chip to preview other weather (demo), long-press it to
 /// toggle day/night; the tap after the last kind returns to the live weather.
@@ -12,14 +15,10 @@ class TreeWeatherView extends StatefulWidget {
   const TreeWeatherView({
     super.key,
     required this.backendId,
-    required this.lat,
-    required this.lon,
     required this.fallback,
   });
 
   final int backendId;
-  final double lat;
-  final double lon;
 
   /// Shown when the model can't be loaded.
   final Widget fallback;
@@ -47,7 +46,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
   @override
   void initState() {
     super.initState();
-    WeatherService.current(widget.lat, widget.lon).then(
+    WeatherService.current(AuthScope.read(context).api).then(
       (w) {
         if (mounted) {
           setState(() {
@@ -103,14 +102,17 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Loads right away (each tree is downloaded once); only switching
-          // between day and night rebuilds it, for the darker night light.
-          TreeModelView(
-            key: ValueKey('model-${widget.backendId}-${w?.isDay == false}'),
-            backendId: widget.backendId,
-            weather: w,
-            fallback: widget.fallback,
-          ),
+          // Waits for the weather, so the model is fetched once with the
+          // right sky; another weather (or a demo preview) loads another one.
+          if (_done || _demo)
+            TreeModelView(
+              key: ValueKey(
+                'model-${widget.backendId}-${w?.kind.name}-${w?.isDay}',
+              ),
+              backendId: widget.backendId,
+              weather: w,
+              fallback: widget.fallback,
+            ),
           Positioned(
             left: 10,
             top: 10,

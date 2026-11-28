@@ -33,6 +33,18 @@ void main() {
           200,
         );
       }
+      if (req.url.path == '/weather') {
+        return http.Response(
+          jsonEncode({
+            'kind': 'rain',
+            'intensity': 0.75,
+            'temperature_c': 7.4,
+            'wind_speed_kmh': 20.0,
+            'is_day': true,
+          }),
+          200,
+        );
+      }
       if (req.method == 'DELETE' && req.url.path == '/trees/5/adopt') {
         return http.Response('', 204);
       }
@@ -90,6 +102,7 @@ void main() {
     expect(messages.last, {'role': 'user', 'content': 'Do you like rain?'});
     expect((messages.first as Map)['role'], 'tree'); // the greeting
     expect(body['tree_name'], tree.name);
+    expect(body['weather'], '7° · Rain'); // from GET /weather
 
     // Only your adopted tree talks: after leaving it, the chat bar is gone.
     await tester.runAsync(store.leave);

@@ -9,12 +9,14 @@ from test_support import assert_test_database
 from app import app
 from auth import issue_token
 from db import User, db
+import weather
 from weather import WMO_WEATHER
 
 
 class WeatherTests(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
+        app.config["WEATHER_CACHE_SECONDS"] = 0  # every call asks the (mocked) provider
         with app.app_context():
             assert_test_database(db)
             user = User(username="weather-api-test", password_hash="unused")
@@ -62,6 +64,19 @@ class WeatherTests(unittest.TestCase):
                                  (kind, intensity, False))
         self.assertEqual({kind for kind, _ in WMO_WEATHER.values()},
                          {"clear", "partlyCloudy", "cloudy", "fog", "drizzle", "rain", "snow", "thunder"})
+
+    @patch("weather.requests.get")
+    def test_answers_are_reused_for_a_while(self, get):
+        app.config["WEATHER_CACHE_SECONDS"] = 600
+        weather._cache.update(at=None, data=None)
+        try:
+            get.return_value = self.response(self.current)
+            for _ in range(3):
+                self.assertEqual(self.client.get("/weather", headers=self.headers).status_code, 200)
+            self.assertEqual(get.call_count, 1)
+        finally:
+            app.config["WEATHER_CACHE_SECONDS"] = 0
+            weather._cache.update(at=None, data=None)
 
     @patch("weather.requests.get")
     def test_provider_failures(self, get):

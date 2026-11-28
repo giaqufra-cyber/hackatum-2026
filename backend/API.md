@@ -214,6 +214,11 @@ Download a stylized tree as a binary glTF model (`.glb`, content type `model/glt
 | `mode` | `spring`, `summer`, `autumn`, `winter`, `christmas`, `easter`, `oktoberfest`, `halloween`, `silvester` | Override the automatically selected season or select a festival style. |
 | `detail` | `low`, `medium`, `high` (default) | Polygon density. |
 | `ground` | `true` (default), `false` | Include the ground tile, with wildflowers in spring and snow in winter. |
+| `weather` | `clear`, `partlyCloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | Add an animated low-poly sky in the trees' style: clouds, sun or moon, falling rain or snow, fog, lightning. Same names as `kind` from `GET /weather`. Leave out for just the tree. |
+| `intensity` | `0`–`1` (default `0.6`) | With `weather`: how hard it rains or snows (`intensity` from `GET /weather`). |
+| `night` | `true`, `false` (default) | With `weather`: moon and stars instead of the sun. |
+
+With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s); play it with `<model-viewer autoplay>`.
 
 Without `mode`, the server uses Munich local time (`Europe/Berlin`) and meteorological seasons. Spring starts March 1, summer June 1, autumn September 1, and winter December 1. Festival styles are selected explicitly. The `X-Tree-Mode` header reports the exact variant and `X-Tree-Season` reports its base season.
 
@@ -369,6 +374,24 @@ Talk to the tree you adopted (other trees answer `403`). The reply is written by
 `refused` is `true` when the model declined to answer; `reply` then holds a short in-character line instead.
 
 **Errors:** `400` invalid messages · `401` not logged in · `403` not your adopted tree · `404` tree not found · `502`/`503` the chat service failed or isn't configured (the message says which)
+
+### What the tree remembers
+
+After each chat reply, the server checks the user's latest message in the background (with a separate Claude call, see `tree_memory.py`). If it shares a strong emotion or a notable event, good or bad, the tree remembers it as a few words with a mood and a timestamp, e.g. `"job lost"` (negative) or `"passed exam"` (positive). Each user has at most one memory: something new replaces the old one. When the user chats with the same tree again, the tree knows their memory and may gently come back to it ("how are you holding up after the job news?"); it never sees other users' memories. Small talk is not stored, and messages are never stored verbatim. Self-harm or crisis messages are only stored as `"very hard time"`. Memories are deleted after 30 days.
+
+#### `GET /trees/<id>/memories`
+
+What the tree remembers from the last 14 days, newest first (at most 50). Only for users who adopted this tree, and admins.
+
+**Response `200`**
+```json
+[
+  { "id": 3, "tree_id": 499, "user_id": 1, "username": "alice",
+    "summary": "job lost", "mood": "negative", "created_at": "2026-11-28T15:02:11Z" }
+]
+```
+
+**Errors:** `401` not logged in · `403` you didn't adopt this tree · `404` tree not found
 
 
 All message endpoints require `Authorization: Bearer <token>`. Anyone logged in can read a tree's messages, but only users who adopted the tree can write on it (all of its adopters can). URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
@@ -557,7 +580,7 @@ notifications; a list refresh alone does not change read status.
 
 ### `GET /weather`
 
-Returns current weather for central Munich using [Open-Meteo](https://open-meteo.com/en/docs). Send a valid Bearer token. This endpoint queries the provider for each request and does not use the caller's location.
+Returns current weather for central Munich using [Open-Meteo](https://open-meteo.com/en/docs). Send a valid Bearer token. Answers are reused for 10 minutes (`WEATHER_CACHE_SECONDS` in the app config), and the caller's location is not used. Pass `kind`, `intensity` and `is_day` to `GET /trees/<id>/model` (`weather`, `intensity`, `night`) to show this weather on the tree.
 
 **Response `200`**
 

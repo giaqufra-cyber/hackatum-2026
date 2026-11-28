@@ -12,13 +12,14 @@ the file secrets/.key in the repository root (git-ignored).
 
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import anthropic
 from flask import Blueprint, abort, request
 
 from auth import current_user
-from db import Tree, db
+from db import Tree, TreeMemory, db
 
 bp = Blueprint("tree_chat", __name__)
 log = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ MODEL = "claude-haiku-5-5"
 MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 500  # per message you write
 MAX_TREE_CHARS = 2000  # the tree's earlier replies are cut to this
+MEMORY_DAYS = 30  # how long the tree brings up what you told it (see tree_memory.py)
 
 # Said in character when the model declines to answer
 REFUSAL_REPLY = "*rustles its leaves* Let's talk about something else, shall we?"
@@ -61,7 +63,8 @@ def chat(tree_id):
     """Body: {"messages": [{"role": "user" | "tree", "content": str}, ...],
     "tree_name"?: str, "weather"?: str} -> {"reply": str, "refused": bool}."""
     tree = db.session.get(Tree, tree_id) or abort(404)
-    if current_user().adopted_tree_id != tree.id:
+    user = current_user()
+    if user.adopted_tree_id != tree.id:
         abort(403, "You can only talk to the tree you adopted")
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -76,7 +79,7 @@ def chat(tree_id):
         response = client().messages.create(
             model=MODEL,
             max_tokens=10000,
-            system=persona(tree, tree_name, weather),
+            system=persona(tree, tree_name, weather, _memory_of(user, tree)),
             messages=messages,
             output_config={"effort": "low"},  # casual chat, short answers
         )
@@ -101,6 +104,9 @@ def chat(tree_id):
     if response.stop_reason == "refusal":
         return {"reply": REFUSAL_REPLY, "refused": True}
     reply = "".join(block.text for block in response.content if block.type == "text").strip()
+    # The tree remembers what matters (in the background, see tree_memory.py)
+    from tree_memory import remember_later  # tree_memory imports this module
+    remember_later(tree.id, user.id, messages)
     return {"reply": reply or "*the leaves rustle quietly*", "refused": False}
 
 
@@ -134,8 +140,24 @@ def _short_text(value, limit):
     return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
 
 
-def persona(tree, name=None, weather=None):
-    """System prompt that lets the model speak as this tree."""
+def _memory_of(user, tree):
+    """What `user` told this tree recently (see tree_memory.py), or None. Only
+    their own memory, only from this tree, and only while it is kept."""
+    memory = TreeMemory.query.filter_by(user_id=user.id, tree_id=tree.id).first()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if memory is None or now - memory.created_at > timedelta(days=MEMORY_DAYS):
+        return None
+    return memory
+
+
+def _ago(when):
+    days = (datetime.now(timezone.utc).replace(tzinfo=None).date() - when.date()).days
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def persona(tree, name=None, weather=None, memory=None):
+    """System prompt that lets the model speak as this tree. `memory` is what
+    this person told the tree recently (a TreeMemory), if anything."""
     facts = [f"Species: {tree.type or 'unknown (nobody has identified you yet)'}"]
     if tree.height:
         facts.append(f"Height: about {tree.height:.0f} m")
@@ -158,4 +180,6 @@ Your goal in every conversation is to make the person smile. Do it the way a goo
 Keep every reply short: it appears in a small speech bubble above your crown, so a few lines at most, usually one or two sentences and never more than about 40 words. One good smile beats a long answer, so even when someone asks something big, pick the one thing worth saying and leave room for them to reply. No lists, headings or markdown. Answer in the language the person writes in. Never claim to be a human or an AI model; if asked, you're simply a tree who learned to chat. If someone asks for real help (an emergency, health, something dangerous), gently point them to people who can help.
 
 About you:
-- """ + "\n- ".join(facts)
+- """ + "\n- ".join(facts) + (f"""
+
+Something this person told you {_ago(memory.created_at)}: "{memory.summary}" ({memory.mood}). If it fits, gently come back to it, like asking how they're doing now or sharing their joy again, but only once and never pushy; if they want to talk about something else, follow them.""" if memory else "")

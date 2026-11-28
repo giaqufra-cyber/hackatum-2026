@@ -17,11 +17,6 @@ const _bubbleOpacity = 0.72;
 class TreeChat extends ChangeNotifier {
   TreeChat._(this.tree) {
     lines.add((fromTree: true, text: _greeting(tree)));
-    // Lets the tree mention the weather; the chat works without it.
-    WeatherService.current(tree.lat, tree.lon).then<void>(
-      (w) => _weather = '${w.temperatureC.round()}° · ${w.label}',
-      onError: (Object _) {},
-    );
   }
 
   static final Map<String, TreeChat> _chats = {};
@@ -47,8 +42,6 @@ class TreeChat extends ChangeNotifier {
   /// Why the last message could not be sent, if it failed.
   String? error;
 
-  String? _weather;
-
   /// Only backend trees can talk (the chat needs a login).
   bool get canTalk => tree.backendId != null;
 
@@ -69,6 +62,17 @@ class TreeChat extends ChangeNotifier {
     _ => "Psst, up here! It's me, ${t.name}. How's your day going?",
   };
 
+  /// The current weather for the tree to mention, e.g. "0° · Overcast"; the
+  /// chat works without it.
+  static Future<String?> _weatherLabel(ApiClient api) async {
+    try {
+      final w = await WeatherService.current(api);
+      return '${w.temperatureC.round()}° · ${w.label}';
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Sends [text] and waits for the reply. Returns false if it failed
   /// ([error] says why); the message is then taken back out.
   Future<bool> send(ApiClient api, String text) async {
@@ -84,7 +88,7 @@ class TreeChat extends ChangeNotifier {
         id,
         lines,
         treeName: tree.name,
-        weather: _weather,
+        weather: await _weatherLabel(api),
       );
       lines.add((fromTree: true, text: res.reply));
       return true;
