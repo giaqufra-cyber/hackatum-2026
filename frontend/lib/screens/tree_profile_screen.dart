@@ -146,12 +146,16 @@ class TreeProfileScreen extends StatelessWidget {
                               left: 28,
                               right: 28,
                               top: 48,
-                              child: IgnorePointer(child: TreeChatBubble(chat: chat)),
+                              child: IgnorePointer(
+                                child: TreeChatBubble(chat: chat),
+                              ),
                             ),
                             Positioned(
                               right: 28,
                               bottom: 74,
-                              child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
+                              child: IgnorePointer(
+                                child: TreeChatQuestion(chat: chat),
+                              ),
                             ),
                             // Show / hide the speech bubbles (top right; the weather
                             // chip is top left).
@@ -169,75 +173,6 @@ class TreeProfileScreen extends StatelessWidget {
                                 chat: chat,
                                 api: AuthScope.of(context).api,
                               ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  // While typing, make room for the tree and its answer.
-                  ValueListenableBuilder<bool>(
-                    valueListenable: chat?.typing ?? _notTyping,
-                    builder: (context, typing, _) => typing
-                        ? const SizedBox(height: 8)
-                        : Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (t.backendId != null)
-                            TreeWeatherView(
-                              key: ValueKey('weather-${t.backendId}'),
-                              backendId: t.backendId!,
-                              lat: t.lat,
-                              lon: t.lon,
-                              fallback: illustration,
-                            )
-                          else
-                            illustration,
-                          if (chat != null) ...[
-                            // Below the weather chip, above the crown.
-                            Positioned(
-                              left: 28,
-                              right: 28,
-                              top: 48,
-                              child: IgnorePointer(
-                                child: TreeChatBubble(chat: chat),
-                              ),
-                            ),
-                            Positioned(
-                              right: 28,
-                              bottom: 84,
-                              child: IgnorePointer(
-                                child: TreeChatQuestion(chat: chat),
-                              ),
-                            ),
-                            // The chat bar, at the bottom of the tree view.
-                            Positioned(
-                              left: 22,
-                              right: 22,
-                              bottom: 8,
-                              child: TreeChatInput(
-                                chat: chat,
-                                api: AuthScope.of(context).api,
-                              ),
-                            ),
-                          ),
-                        if (t.introduction?.trim().isNotEmpty ?? false) ...[
-                          const SizedBox(height: 8),
-                          _Introduction(
-                            key: ValueKey('intro-${t.id}'),
-                            text: t.introduction!.trim(),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        CommunityRow(tree: t),
-                        if (hanging.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          _HangingStrip(
-                            tree: t,
-                            gifts: hanging,
-                            onTap: () => _take(context),
                             ),
                           ],
                         ],
@@ -308,6 +243,14 @@ class TreeProfileScreen extends StatelessWidget {
                                     color: RatschColors.muted,
                                   ),
                                 ),
+                                if (t.introduction?.trim().isNotEmpty ??
+                                    false) ...[
+                                  const SizedBox(height: 8),
+                                  _Introduction(
+                                    key: ValueKey('intro-${t.id}'),
+                                    text: t.introduction!.trim(),
+                                  ),
+                                ],
                                 const SizedBox(height: 8),
                                 CommunityRow(tree: t),
                                 if (hanging.isNotEmpty) ...[
