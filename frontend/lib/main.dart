@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'data/store.dart';
-import 'screens/city_dashboard_screen.dart';
 import 'screens/map_screen.dart';
 import 'screens/merchant_screen.dart';
+import 'screens/message_wall_screen.dart';
 import 'screens/tree_profile_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
@@ -51,7 +51,8 @@ class _NoStretchScrollBehavior extends MaterialScrollBehavior {
       const ClampingScrollPhysics();
 }
 
-/// Bottom-nav shell: Map, Tree, Shop (merchant view) and City (dashboard).
+/// Bottom-nav shell: Map, Tree, Wall and Shop (merchant view). The City
+/// dashboard lives in the "⋮" menu.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, this.playActivation = true});
 
@@ -64,6 +65,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   static const _map = 0;
   static const _tree = 1;
+  static const _wall = 2;
 
   int _index = _map;
   String? _selectedId;
@@ -95,9 +97,14 @@ class _HomeShellState extends State<HomeShell> {
             key: ValueKey('tree-$treeId'),
             treeId: treeId,
             onBack: () => _go(_map),
+            onOpenWall: () => _go(_wall),
+          ),
+          MessageWallScreen(
+            key: ValueKey('wall-$treeId'),
+            treeId: treeId,
+            onBack: () => _go(_tree),
           ),
           const MerchantScreen(),
-          const CityDashboardScreen(),
         ],
       ),
       bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),
