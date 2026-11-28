@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/proximity.dart';
 import '../widgets/tree_illustration.dart';
+import 'give_flow_screen.dart';
 
 /// Screen 4 — Take flow: GPS check → pick a hanging gift → read the donor's
 /// note and get a 30-minute code for the partner shop.
@@ -493,6 +494,56 @@ class _TicketState extends State<_Ticket> {
           onPressed: () => Navigator.of(context).pop(),
           style: pillButton(),
           child: const Text('Done'),
+        ),
+        const SizedBox(height: 16),
+        // Pay it forward: hang the same thing for the next person.
+        Panel(
+          color: const Color(0xFFF8E1DA),
+          borderColor: GiftTier.thing.color.withValues(alpha: 0.4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.volunteer_activism, color: GiftTier.thing.color),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Pay it forward',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Hang a ${g.item!.label} (${g.item!.priceLabel}) at '
+                '${widget.shop.name} on ${widget.treeName} for the next person.',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GiveFlowScreen(
+                        treeId: g.treeId,
+                        payForwardShopId: g.shopId,
+                        payForwardItem: g.item,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.volunteer_activism),
+                  label: const Text('Pay it forward'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: GiftTier.thing.color,
+                    side: BorderSide(color: GiftTier.thing.color),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
