@@ -20,13 +20,17 @@ class TreeWeatherView extends StatefulWidget {
     required this.backendId,
     required this.fallback,
     this.envelopes = 0,
+    this.personal = 0,
     this.gifts = const [],
   });
 
   final int backendId;
 
-  /// Envelopes pinned to the trunk (0–3), for unread messages.
+  /// Cream envelopes pinned to the trunk, for unread notes on the tree.
   final int envelopes;
+
+  /// Red envelopes, for personal messages ([envelopes] + this is at most 3).
+  final int personal;
 
   /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
   final List<String> gifts;
@@ -132,11 +136,13 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
             TreeModelView(
               key: ValueKey(
                 'model-${widget.backendId}-${season?.name}-${w?.kind.name}'
-                '-${w?.time.name}-${widget.envelopes}-${widget.gifts.join('+')}',
+                '-${w?.time.name}-${widget.envelopes}-${widget.personal}'
+                '-${widget.gifts.join('+')}',
               ),
               backendId: widget.backendId,
               weather: w,
               envelopes: widget.envelopes,
+              personal: widget.personal,
               gifts: widget.gifts,
               mode: season?.name,
               fallback: widget.fallback,

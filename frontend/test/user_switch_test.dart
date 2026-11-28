@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:frontend/data/auth.dart';
 import 'package:frontend/data/data_trees.dart';
 import 'package:frontend/data/store.dart';
 import 'package:frontend/main.dart';
+import 'package:frontend/widgets/tree_chat.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -47,9 +49,31 @@ http.Client fakeBackend(List<String> log) => MockClient((req) async {
               'tree_id': 5,
               'author_id': 1,
               'author_username': 'admin',
+              'recipient_id': 2, // for alice
+              'recipient_username': 'alice',
               'content': 'Hi $i',
               'created_at': '2026-11-28T16:5$i:00Z',
             },
+        ]),
+        200,
+      );
+    case '/trees/5/gifts':
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 1,
+            'tree_id': 5,
+            'tier': 'words',
+            'note': 'Servus!',
+            'author_username': 'admin',
+            'anonymous': false,
+            'mine': who == 'admin',
+            'pinned': true,
+            'read': false,
+            'has_photo': false,
+            'created_at': '2026-11-28T10:00:00Z',
+            'claim': null,
+          },
         ]),
         200,
       );
@@ -89,7 +113,7 @@ void main() {
         reason: log.join('\n'),
       );
       expect(store.newWallCount(tree), 4, reason: log.join('\n'));
-      expect(store.envelopesFor(tree), 2);
+      expect(store.envelopesFor(tree).personal, 2);
     },
   );
 
@@ -114,4 +138,62 @@ void main() {
     await store.loadWall(tree);
     expect(store.newWallCount(tree), 4);
   });
+
+  test('a new user starts fresh: chats, gifts and messages are loaded again '
+      'for them, and each tree keeps its own chat', () async {
+    final log = <String>[];
+    final api = ApiClient(client: fakeBackend(log));
+    final auth = AuthStore(api: api, persist: false);
+    final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
+    connectAuth(auth, store);
+
+    await auth.login('admin', 'pw');
+    await pumpEventQueue();
+    final tree = store.tree(store.adoptedTreeId!);
+    final adminChat = TreeChat.of(tree)
+      ..lines.add((fromTree: false, text: 'I am admin'));
+    // Another tree has its own chat
+    final other = TreeChat.of(store.demoTree);
+    expect(other, isNot(same(adminChat)));
+    expect(other.lines.map((l) => l.text), isNot(contains('I am admin')));
+    await store.loadGifts(tree.id);
+    expect(store.notesFor(tree.id).single.author, 'You'); // admin wrote it
+
+    await auth.signOut();
+    await pumpEventQueue();
+    await auth.login('alice', 'pw');
+    await pumpEventQueue();
+
+    final aliceChat = TreeChat.of(tree);
+    expect(aliceChat, isNot(same(adminChat)));
+    expect(aliceChat.lines, hasLength(1)); // just the greeting
+    expect(store.giftsFor(tree.id), isEmpty); // admin's copy is gone…
+    store.notesFor(tree.id); // …and loaded again for alice
+    await pumpEventQueue();
+    expect(log, contains('alice GET /trees/5/gifts'));
+    expect(store.notesFor(tree.id).single.author, 'admin');
+  });
+
+  test(
+    'an answer that arrives after someone else signed in is dropped',
+    () async {
+      final gate = Completer<void>();
+      final backend = fakeBackend([]);
+      final api = ApiClient(
+        client: MockClient((req) async {
+          if (req.url.path == '/trees/5/gifts') await gate.future;
+          final res = await backend.get(req.url, headers: req.headers);
+          return http.Response(res.body, res.statusCode);
+        }),
+      )..token = 't-admin';
+      final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
+      await store.syncAdoption(5);
+      final tree = store.adoptedTreeId!;
+      final loading = store.loadGifts(tree); // asked for admin…
+      store.forgetUser(); // …but alice signed in meanwhile
+      gate.complete();
+      await loading;
+      expect(store.giftsFor(tree), isEmpty);
+    },
+  );
 }

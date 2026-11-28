@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload
 
 from auth import current_user
 from db import Message, Notification, Tree, User, db
+from tree_memory import answer_nudges
 
 bp = Blueprint("messages", __name__)
 
@@ -37,6 +38,7 @@ def create_message(tree_id):
     db.session.flush()
     db.session.add(Notification(user_id=recipient.id, actor_id=author.id, tree_id=tree.id,
                                 message_id=message.id, type="new_message"))
+    answer_nudges(author, recipient, tree.id)  # the tree stops suggesting it
     db.session.commit()
     return message.to_dict(), 201
 

@@ -7,10 +7,24 @@ with only their path stored here.
 
 import math
 
+import sqlite3
+
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
+
+
+@event.listens_for(Engine, "connect")
+def _enforce_foreign_keys(connection, _record):
+    """SQLite ignores foreign keys unless asked, per connection: then a row
+    could point at a tree or user that no longer exists (or, once its id is
+    reused, at another one). With this, deletes cascade as declared below and
+    dangling references are refused."""
+    if isinstance(connection, sqlite3.Connection):
+        connection.execute("PRAGMA foreign_keys=ON")
 
 EARTH_RADIUS_M = 6_371_000
 PROFILE_PICTURES = tuple(f"profile_{number:02d}.jpg" for number in range(1, 11))
@@ -34,7 +48,8 @@ class User(db.Model):
     is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime, server_default=db.func.now())
     # A user adopts at most one tree; a tree can be adopted by many users
-    adopted_tree_id = db.Column(db.Integer, db.ForeignKey("trees.id"), index=True)
+    adopted_tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="SET NULL"),
+                                index=True)
     adopted_at = db.Column(db.DateTime)
 
     trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
@@ -86,7 +101,7 @@ class Tree(db.Model):
     project_id = db.Column(db.String(100), index=True)
     type = db.Column(db.String(100), index=True)  # botanical name
     notes = db.Column(db.Text)
-    owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), index=True)
 
     latitude = db.Column(db.Float)
     longitude = db.Column(db.Float)
@@ -192,11 +207,32 @@ class TreeMemory(db.Model):
 
     tree = db.relationship("Tree", back_populates="memories")
     user = db.relationship("User", back_populates="tree_memories")
+    responses = db.relationship("NudgeResponse", back_populates="memory",
+                                cascade="all, delete-orphan")
 
     def to_dict(self):
         return {"id": self.id, "tree_id": self.tree_id, "user_id": self.user_id,
                 "username": self.user.username, "summary": self.summary, "mood": self.mood,
                 "created_at": self.created_at.isoformat() + "Z"}
+
+
+class NudgeResponse(db.Model):
+    """A neighbour reacted to the tree's suggestion to write to someone about
+    their memory: "sent" (they left that person a message) or "dismissed"
+    ("not now"). Either way the tree doesn't suggest it to them again."""
+
+    __tablename__ = "nudge_responses"
+    __table_args__ = (db.UniqueConstraint("memory_id", "user_id", name="uq_nudge_response"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    memory_id = db.Column(db.Integer, db.ForeignKey("tree_memories.id", ondelete="CASCADE"),
+                          nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    action = db.Column(db.String(10), nullable=False)  # "sent" or "dismissed"
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    memory = db.relationship("TreeMemory", back_populates="responses")
 
 
 class Gift(db.Model):

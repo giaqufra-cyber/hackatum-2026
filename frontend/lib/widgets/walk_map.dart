@@ -314,8 +314,19 @@ class _WalkMapState extends State<WalkMap> {
     final reachPx = math.max(RatschStore.reachM / cam.mpp, 8.0);
     final pins = cam.mpp <= WalkMapController.pinMaxMpp;
 
+    // Your home tree is drawn on its own, on top, and as a pin even when
+    // the others are dots.
+    final home = store.adoptedTree;
+    final homeAt = home == null ? null : cam.latLon(home.lat, home.lon);
+    final showHome =
+        homeAt != null && (Offset.zero & cam.size).inflate(40).contains(homeAt);
+    final others = [
+      for (final t in trees)
+        if (t.id != home?.id) t,
+    ];
+
     // Draw south-most last so pins overlap naturally.
-    final sorted = trees.toList()..sort((a, b) => b.lat.compareTo(a.lat));
+    final sorted = others..sort((a, b) => b.lat.compareTo(a.lat));
 
     return Stack(
       clipBehavior: Clip.hardEdge,
@@ -335,7 +346,7 @@ class _WalkMapState extends State<WalkMap> {
               dots: pins
                   ? const []
                   : [
-                      for (final t in trees)
+                      for (final t in others)
                         (
                           cam.latLon(t.lat, t.lon),
                           widget.filter == null || widget.filter!(t)
@@ -380,6 +391,19 @@ class _WalkMapState extends State<WalkMap> {
                 onTap: () => widget.onOpenTree(t),
               ),
             ),
+        if (home != null && homeAt != null && showHome)
+          _positionedPin(
+            homeAt,
+            _MapPin(
+              tree: home,
+              level: store.activityLevel(home),
+              inReach: store.inReach(home),
+              dimmed: false,
+              showName: false,
+              home: true,
+              onTap: () => widget.onOpenTree(home),
+            ),
+          ),
         Positioned(
           left: user.dx - 22,
           top: user.dy - 22,
@@ -436,6 +460,7 @@ class _MapPin extends StatelessWidget {
     required this.dimmed,
     required this.showName,
     required this.onTap,
+    this.home = false,
   });
 
   final RatschTree tree;
@@ -445,8 +470,14 @@ class _MapPin extends StatelessWidget {
   final bool showName;
   final VoidCallback onTap;
 
+  /// Your adopted tree: a heart badge on its pin.
+  final bool home;
+
+  /// The home tree's heart badge.
+  static const homeColor = Color(0xFFC0504D);
+
   static const _labelH = 21.0;
-  double get size => inReach ? 34 : 24;
+  double get size => inReach ? 34 : (home ? 30 : 24);
   bool get hasLabel => inReach || showName;
 
   /// Distance from the widget's top to the pin circle's centre.
@@ -486,32 +517,30 @@ class _MapPin extends StatelessWidget {
               ),
             ),
           ),
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: inReach ? RatschColors.forest : RatschColors.card,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: inReach ? Colors.white : color,
-              width: inReach ? 2.5 : 2,
-            ),
-            boxShadow: [
-              if (level == 3)
-                BoxShadow(
-                  color: RatschColors.gold.withValues(alpha: 0.7),
-                  blurRadius: 10,
-                  spreadRadius: 2,
-                )
-              else
-                const BoxShadow(color: Color(0x26000000), blurRadius: 5),
-            ],
-          ),
-          child: Icon(
-            level == 3 ? Icons.auto_awesome : Icons.park,
-            size: size * 0.55,
-            color: inReach ? Colors.white : color,
-          ),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            _circle(color),
+            if (home)
+              Positioned(
+                right: -5,
+                top: -5,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: homeColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: const Icon(
+                    Icons.favorite,
+                    size: 9,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+          ],
         ),
       ],
     );
@@ -525,6 +554,37 @@ class _MapPin extends StatelessWidget {
       button: true,
       label: 'Open ${tree.title}',
       child: GestureDetector(onTap: onTap, child: visible),
+    );
+  }
+
+  /// The pin's round body: a tree in its activity [color].
+  Widget _circle(Color color) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: inReach ? RatschColors.forest : RatschColors.card,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: inReach ? Colors.white : color,
+          width: inReach ? 2.5 : 2,
+        ),
+        boxShadow: [
+          if (level == 3)
+            BoxShadow(
+              color: RatschColors.gold.withValues(alpha: 0.7),
+              blurRadius: 10,
+              spreadRadius: 2,
+            )
+          else
+            const BoxShadow(color: Color(0x26000000), blurRadius: 5),
+        ],
+      ),
+      child: Icon(
+        level == 3 ? Icons.auto_awesome : Icons.park,
+        size: size * 0.55,
+        color: inReach ? Colors.white : color,
+      ),
     );
   }
 }

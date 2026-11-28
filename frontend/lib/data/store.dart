@@ -129,8 +129,14 @@ class RatschStore extends ChangeNotifier {
   /// store notifies when they arrive).
   List<Gift> hangingFor(String treeId) {
     _ensureGifts(treeId);
-    return giftsFor(treeId).where((g) => g.isHanging).toList();
+    return giftsFor(treeId).where(_hangs).toList();
   }
+
+  /// Hanging, or taken but its code ran out unredeemed: then it hangs again
+  /// (the backend releases such claims too).
+  bool _hangs(Gift g) =>
+      g.isHanging ||
+      (g.tier == GiftTier.thing && (g.claim?.isExpired(now) ?? false));
 
   /// The prepaid items hanging on [treeId] for the 3D model (`brezn`, …),
   /// oldest first, at most 6: they hang from the crown until someone takes
@@ -170,7 +176,9 @@ class RatschStore extends ChangeNotifier {
     final t = tree(treeId);
     if (!hasRemoteGifts(t)) return;
     _giftsRequested.add(treeId);
+    final epoch = _userEpoch;
     final json = await remote!.api.treeGifts(t.backendId!);
+    if (epoch != _userEpoch) return; // for the user before
     _gifts.removeWhere((g) => g.treeId == treeId && g.backendId != null);
     for (final j in json) {
       final g = Gift.fromJson(j, treeId: treeId, me: me);
@@ -188,6 +196,7 @@ class RatschStore extends ChangeNotifier {
       final json = await remote!.api.readNote(g.backendId!);
       text = json['note'] as String? ?? '';
     }
+    g.read = true;
     if (!g.noteOpen) _gifts.removeWhere((o) => o.id == g.id);
     notifyListeners();
     return text;
@@ -351,8 +360,10 @@ class RatschStore extends ChangeNotifier {
     if (_communityFailed.contains(t.id) || !_communityLoading.add(t.id)) {
       return;
     }
+    final epoch = _userEpoch;
     try {
       final adopters = await remote!.api.treeAdopters(t.backendId!);
+      if (epoch != _userEpoch) return; // asked again for the new user
       _communities[t.id] = [
         for (final a in adopters)
           TreeMember(
@@ -390,7 +401,9 @@ class RatschStore extends ChangeNotifier {
   Future<void> loadWall(String treeId) async {
     final t = tree(treeId);
     if (!hasRemoteWall(t)) return;
+    final epoch = _userEpoch;
     final json = await remote!.api.treeMessages(t.backendId!);
+    if (epoch != _userEpoch) return; // for the user before
     _wall[treeId] = [for (final m in json) WallPost.fromJson(treeId, m)];
     _wallLoaded.add(treeId);
     notifyListeners();
@@ -407,12 +420,28 @@ class RatschStore extends ChangeNotifier {
   /// Checked by [checkAdoptedTreeMessages], wherever you are.
   final Map<String, int> _unreadOnBackend = {};
 
-  /// Forgets what the signed-in user has seen and has unread, when they sign
-  /// out or someone else signs in on this phone (it is per user, not per
-  /// phone).
+  /// Bumped by [forgetUser]; answers to requests made for the user before
+  /// are dropped.
+  int _userEpoch = 0;
+
+  /// Forgets everything loaded for the signed-in user when they sign out or
+  /// someone else signs in on this phone: what they have seen and has
+  /// unread, their messages, the backend's gifts (which notes they may read,
+  /// their codes), the gift they last took, tree communities and their
+  /// stats. It is all loaded again for the new user.
   void forgetUser() {
+    _userEpoch++;
     _wallSeenId.clear();
     _unreadOnBackend.clear();
+    _wall.removeWhere((treeId, _) => _byId[treeId]?.backendId != null);
+    _wallLoaded.clear();
+    _gifts.removeWhere((g) => g.backendId != null);
+    _giftsRequested.clear();
+    _communities.clear();
+    _communityFailed.clear();
+    _remoteStats = null;
+    lastClaimAt = null;
+    myLastClaim = null;
     notifyListeners();
   }
 
@@ -421,9 +450,11 @@ class RatschStore extends ChangeNotifier {
   Future<void> checkAdoptedTreeMessages() async {
     final t = adoptedTree;
     if (!usesRemote || t?.backendId == null) return;
+    final epoch = _userEpoch;
     try {
       final unread = await remote!.api.unreadMessageCount(t!.backendId!);
-      if (adoptedTreeId != t.id) return; // left the tree meanwhile
+      // Left the tree meanwhile, or someone else signed in
+      if (adoptedTreeId != t.id || epoch != _userEpoch) return;
       final changed = _unreadOnBackend[t.id] != unread;
       _unreadOnBackend[t.id] = unread;
       // Load the wall, so it shows the new messages when opened
@@ -456,14 +487,26 @@ class RatschStore extends ChangeNotifier {
         .length;
   }
 
-  /// How many envelopes hang on [treeId]'s trunk for its unread messages
-  /// ([newWallCount]): 1 for 1–2, 2 for 3–5, 3 for 6 or more.
-  int envelopesFor(String treeId) => switch (newWallCount(treeId)) {
-    0 => 0,
-    <= 2 => 1,
-    <= 5 => 2,
-    _ => 3,
-  };
+  /// Notes on [treeId] (for everyone) that you haven't read yet, not your
+  /// own.
+  int unreadNotes(String treeId) =>
+      notesFor(treeId).where((g) => !g.mine && !g.read).length;
+
+  /// The envelopes on [treeId]'s trunk: cream ones for unread notes on the
+  /// tree ([unreadNotes]), red ones for personal messages ([newWallCount]).
+  /// Each: 1 for 1–2 unread, 2 for 3–5, 3 for 6 or more. The trunk has room
+  /// for 3; with both kinds, each keeps at least one, red first.
+  ({int notes, int personal}) envelopesFor(String treeId) {
+    int level(int unread) => switch (unread) {
+      0 => 0,
+      <= 2 => 1,
+      <= 5 => 2,
+      _ => 3,
+    };
+    final notes = level(unreadNotes(treeId));
+    final personal = math.min(level(newWallCount(treeId)), notes > 0 ? 2 : 3);
+    return (notes: math.min(notes, 3 - personal), personal: personal);
+  }
 
   /// The wall is on screen: everything on it counts as seen.
   void markWallSeen(String treeId) {
@@ -834,8 +877,10 @@ class RatschStore extends ChangeNotifier {
   Future<void> _loadStats() async {
     if (_statsLoading) return;
     _statsLoading = true;
+    final epoch = _userEpoch;
     try {
       final json = await remote!.api.myStats();
+      if (epoch != _userEpoch) return; // asked again for the new user
       _remoteStats = UserStats(
         giftsGiven: json['gifts_given'] as int? ?? 0,
         careActions: json['care_actions'] as int? ?? 0,
@@ -854,10 +899,11 @@ class RatschStore extends ChangeNotifier {
     _remoteStats = null;
   }
 
-  /// Time left until this person may take the next hanging gift.
+  /// Time left until this person may take the next hanging gift. A code that
+  /// ran out unredeemed doesn't count (the gift went back on the tree).
   Duration? get claimCooldownLeft {
     final last = lastClaimAt;
-    if (last == null) return null;
+    if (last == null || (myLastClaim?.isExpired(now) ?? false)) return null;
     final left = last.add(claimCooldown).difference(now);
     return left.isNegative ? null : left;
   }
@@ -1018,7 +1064,7 @@ class RatschStore extends ChangeNotifier {
       throw StateError('Only one hanging gift per week');
     }
     final gift = _gifts.firstWhere((g) => g.id == giftId);
-    if (!gift.isHanging) throw StateError('This gift was already taken');
+    if (!_hangs(gift)) throw StateError('This gift was already taken');
     final Claim claim;
     if (gift.backendId != null) {
       final Map<String, dynamic> json;
@@ -1052,16 +1098,22 @@ class RatschStore extends ChangeNotifier {
 
   /// Takes over the gift you last took on the backend (`GET /me/claims`)
   /// after logging in, so the weekly limit and your code survive a restart.
+  /// The backend decides: without a claim there, none is kept here.
   Future<void> syncClaims() async {
     if (!usesRemote) return;
+    final epoch = _userEpoch;
     final json = await remote!.api.myClaims();
-    if (json.isEmpty) return;
-    final g = await _remoteGift(json.first['gift'] as Map<String, dynamic>);
-    if (g == null) return;
-    final claim = Claim.fromJson(json.first, g);
-    g.claim = claim;
-    _putRemote(g);
-    if (lastClaimAt == null || claim.createdAt.isAfter(lastClaimAt!)) {
+    final g = json.isEmpty
+        ? null
+        : await _remoteGift(json.first['gift'] as Map<String, dynamic>);
+    if (epoch != _userEpoch) return; // for the user before
+    if (g == null) {
+      lastClaimAt = null;
+      myLastClaim = null;
+    } else {
+      final claim = Claim.fromJson(json.first, g);
+      g.claim = claim;
+      _putRemote(g);
       lastClaimAt = claim.createdAt;
       myLastClaim = claim;
     }

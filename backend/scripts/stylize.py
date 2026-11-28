@@ -194,7 +194,7 @@ def is_conifer(tree_type):
 
 def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None,
                        weather=None, intensity=0.6, night=False, time=None, envelopes=0,
-                       gifts=()):
+                       personal=0, gifts=()):
     """Return the .glb bytes of a cute low-poly version of `tree`.
 
     `detail` is a key of DETAIL_LEVELS or a dict with the same keys;
@@ -203,8 +203,9 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
     clouds, sun or moon, rain, snow, fog, lightning; `intensity` (0..1) sets
     how hard it rains or snows; `time` (weather_scene.TIMES) shows a low
     morning or evening sun, or a moon and stars at night (`night=True` is
-    short for time="night"). `envelopes` (0..3) pins that many envelopes to
-    the trunk, for unread messages.
+    short for time="night"). `envelopes` pins that many cream envelopes to
+    the trunk (unread notes on the tree) and `personal` red ones (personal
+    messages), 3 at most together.
     `gifts` (item names like "brezn", oldest first) hang low-poly versions of
     the gifts waiting on the tree from its crown.
     """
@@ -283,9 +284,9 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
         for node in nodes:
             node["parts"] = [(tris, _hex_to_linear(COLORS[name]), name, opts)
                              for tris, name, opts in node["parts"]]
-    if envelopes:
+    if envelopes or personal:
         from envelopes import COLORS as PAPER, envelope_nodes  # envelopes imports this module
-        for node in envelope_nodes(d, envelopes):
+        for node in envelope_nodes(d, envelopes, personal):
             node["parts"] = [(tris, _hex_to_linear(PAPER[name]), name, opts)
                              for tris, name, opts in node["parts"]]
             nodes.append(node)

@@ -14,10 +14,23 @@ import '../widgets/more_menu.dart';
 /// until its recipient opens it; after reading it is gone
 /// (`/trees/<id>/messages`).
 class MessageWallScreen extends StatefulWidget {
-  const MessageWallScreen({super.key, required this.treeId, this.onBack});
+  const MessageWallScreen({
+    super.key,
+    required this.treeId,
+    this.onBack,
+    this.recipient,
+    this.hint,
+  });
 
   final String treeId;
   final VoidCallback? onBack;
+
+  /// Opens with a message for this person started (keyboard up), e.g. when
+  /// the tree suggested writing to them.
+  final TreeMember? recipient;
+
+  /// What the empty message field suggests writing.
+  final String? hint;
 
   @override
   State<MessageWallScreen> createState() => _MessageWallScreenState();
@@ -34,7 +47,11 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    _recipient = widget.recipient;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      if (widget.recipient != null) _composerFocus.requestFocus();
+    });
   }
 
   @override
@@ -232,6 +249,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       controller: _composer,
                       focusNode: _composerFocus,
                       recipient: _recipient,
+                      hint: widget.hint,
                       onPickRecipient: () => _pickRecipient(members),
                       sending: _sending,
                       onSend: () => _send(store, members),
@@ -499,11 +517,13 @@ class _Composer extends StatelessWidget {
     required this.onPickRecipient,
     required this.onSend,
     this.sending = false,
+    this.hint,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final TreeMember? recipient;
+  final String? hint;
   final VoidCallback onPickRecipient;
   final VoidCallback onSend;
   final bool sending;
@@ -538,7 +558,7 @@ class _Composer extends StatelessWidget {
                   onSubmitted: (_) => onSend(),
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: 'Write on the wall…',
+                    hintText: hint ?? 'Write on the wall…',
                     hintStyle: TextStyle(
                       fontSize: 13,
                       color: RatschColors.muted,
@@ -761,10 +781,7 @@ class _OpenedMessage extends StatelessWidget {
                 ),
                 Text(
                   timeAgo(post.createdAt, now),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -837,10 +854,7 @@ class _MessageCard extends StatelessWidget {
                     ),
                     Text(
                       timeAgo(post.createdAt, now),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: RatschColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 11, color: RatschColors.muted),
                     ),
                   ],
                 ),

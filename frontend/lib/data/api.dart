@@ -227,6 +227,19 @@ class ApiClient {
     return json.cast<Map<String, dynamic>>();
   }
 
+  /// `GET /trees/<id>/nudges` → fellow adopters who told the tree something
+  /// good or bad in the last day, newest first, for you to write to.
+  Future<List<Map<String, dynamic>>> treeNudges(int treeId) async {
+    final json = await _send('GET', '/trees/$treeId/nudges') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `POST /nudges/<memory_id>/dismiss` — "not now": the tree stops
+  /// suggesting it.
+  Future<void> dismissNudge(int memoryId) async {
+    await _send('POST', '/nudges/$memoryId/dismiss');
+  }
+
   /// `GET /me/stats` → `{gifts_given, care_actions, wall_posts}` for the
   /// profile card.
   Future<Map<String, dynamic>> myStats() async =>
@@ -295,8 +308,9 @@ class ApiClient {
   /// (`.glb`, around 0.5 MB), in the current season's look. With [weather]
   /// (a `kind` from [weather]) it comes with an animated low-poly sky: rain,
   /// snow, sun or moon, … at [time] (`morning`, `day`, `evening`,
-  /// `night`). [envelopes] (0–3) pins envelopes to the trunk for
-  /// unread messages; [gifts] (item names like `brezn`, oldest first, up to
+  /// `night`). [envelopes] pins cream envelopes to the trunk for unread
+  /// notes on the tree and [personal] red ones for personal messages (3 at
+  /// most together); [gifts] (item names like `brezn`, oldest first, up to
   /// 6) hang low-poly versions of the waiting gifts from the crown. [mode]
   /// (`spring` … `winter`, or a festival like `christmas`) overrides the
   /// season the backend picks from today's date. Needs a
@@ -307,6 +321,7 @@ class ApiClient {
     double? intensity,
     String? time,
     int envelopes = 0,
+    int personal = 0,
     List<String> gifts = const [],
     String? mode,
   }) async => (await treeModelIfChanged(
@@ -315,6 +330,7 @@ class ApiClient {
     intensity: intensity,
     time: time,
     envelopes: envelopes,
+    personal: personal,
     gifts: gifts,
     mode: mode,
   )).bytes!;
@@ -328,6 +344,7 @@ class ApiClient {
     double? intensity,
     String? time,
     int envelopes = 0,
+    int personal = 0,
     List<String> gifts = const [],
     String? mode,
     String? etag,
@@ -340,6 +357,7 @@ class ApiClient {
         'time': ?time,
       },
       if (envelopes > 0) 'envelopes': '$envelopes',
+      if (personal > 0) 'personal': '$personal',
       if (gifts.isNotEmpty) 'gifts': gifts.join(','),
     };
     final query = params.isEmpty

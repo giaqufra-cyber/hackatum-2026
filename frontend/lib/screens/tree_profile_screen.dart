@@ -80,11 +80,34 @@ class TreeProfileScreen extends StatelessWidget {
     ),
   );
 
+  /// The tree suggested writing to [n]: opens the message wall with a
+  /// message for them started; afterwards the tree checks whom to suggest
+  /// next (the one you wrote to is done).
+  Future<void> _writeTo(BuildContext context, TreeChat chat, Nudge n) async {
+    final api = AuthScope.read(context).api;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => Scaffold(
+          body: MessageWallScreen(
+            treeId: treeId,
+            onBack: () => Navigator.pop(ctx),
+            recipient: n.member,
+            hint: n.positive
+                ? 'Congratulate ${n.name}…'
+                : 'A few kind words for ${n.name}…',
+          ),
+        ),
+      ),
+    );
+    await chat.loadNudges(api);
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final t = store.tree(treeId);
     final adopted = store.adoptedTreeId == t.id;
+    final envelopes = store.envelopesFor(t.id);
     // Prepaid things first, then the notes everyone can read.
     final hanging = [...store.hangingFor(t.id), ...store.notesFor(t.id)];
     final illustration = TreeIllustration(
@@ -135,8 +158,10 @@ class TreeProfileScreen extends StatelessWidget {
                             TreeWeatherView(
                               key: ValueKey('weather-${t.backendId}'),
                               backendId: t.backendId!,
-                              // An envelope on the trunk for unread messages
-                              envelopes: store.envelopesFor(t.id),
+                              // Envelopes on the trunk: cream for unread
+                              // notes, red for personal messages
+                              envelopes: envelopes.notes,
+                              personal: envelopes.personal,
                               // …and the gifts waiting on it, from the crown
                               gifts: store.hangingItemsFor(t.id),
                               fallback: illustration,
@@ -147,7 +172,9 @@ class TreeProfileScreen extends StatelessWidget {
                             // Lets you see the whole tree first.
                             Positioned.fill(
                               child: _DelayedFadeIn(
-                                key: ValueKey('chat-${t.id}'),
+                                // A new chat (another tree, or someone else
+                                // signed in) starts with a fresh chat bar.
+                                key: ObjectKey(chat),
                                 child: Stack(
                                   children: [
                                     // Below the weather chip, above the crown.
@@ -155,8 +182,13 @@ class TreeProfileScreen extends StatelessWidget {
                                       left: 28,
                                       right: 28,
                                       top: 48,
-                                      child: IgnorePointer(
-                                        child: TreeChatBubble(chat: chat),
+                                      // Lets touches through, but for the
+                                      // buttons of a suggestion.
+                                      child: TreeChatBubble(
+                                        chat: chat,
+                                        api: AuthScope.of(context).api,
+                                        onWrite: (n) =>
+                                            _writeTo(context, chat, n),
                                       ),
                                     ),
                                     Positioned(

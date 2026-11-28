@@ -218,7 +218,8 @@ Download a stylized tree as a binary glTF model (`.glb`, content type `model/glt
 | `intensity` | `0`–`1` (default `0.6`) | With `weather`: how hard it rains or snows (`intensity` from `GET /weather`). |
 | `night` | `true`, `false` (default) | With `weather`: moon and stars instead of the sun. |
 | `time` | `morning`, `day` (default), `evening`, `night` | With `weather`: the time of day. In the morning the sun is low and orange on the left (east, as the camera starts), in the evening on the right (west); at night a moon and stars. `night=true` is short for `time=night`. |
-| `envelopes` | `0` (default) – `3` | Pin that many low-poly envelopes to the trunk, e.g. for unread messages on the tree's wall. The app shows 1 for 1–2 unread messages, 2 for 3–5 and 3 for 6 or more. |
+| `envelopes` | `0` (default) – `3` | Pin that many cream low-poly envelopes to the trunk: unread notes on the tree (for everyone). The app shows 1 for 1–2 unread, 2 for 3–5 and 3 for 6 or more. |
+| `personal` | `0` (default) – `3` | Pin that many **red** envelopes (gold seal, "ONLY FOR YOU" written on the front): unread personal messages for you. Counted like `envelopes`; the red ones get the front spots. `envelopes` + `personal` is at most 3. |
 | `gifts` | up to 6 of `brezn`, `coffee`, `water`, `beer`, comma-separated (oldest first) | Hang low-poly versions of the gifts waiting on the tree from its crown, each on a red string tied inside the leaves (or to a bare winter branch), clear of the crown and swinging gently. The app sends the items of the tree's hanging gifts. |
 
 With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s); play it with `<model-viewer autoplay>`.
@@ -398,6 +399,18 @@ What the tree remembers from the last 14 days, newest first (at most 50). Only f
 
 **Errors:** `401` not logged in · `403` you didn't adopt this tree · `404` tree not found
 
+#### `GET /trees/<id>/nudges`
+
+For a day (24 hours) after the tree remembers something, it suggests to the other adopters to write that person a few kind words (`negative`) or congratulations (`positive`). This lists those suggestions for you, newest first: what other adopters told **this** tree (memories stay with the tree they were told to) and who still adopt it, so you can leave them a message; not your own, and not ones you already answered. If there are several, the app picks one at random. The tree also knows them in the chat (`POST /trees/<id>/chat`), and may mention one by name when asked whether anyone could use some kindness. Leaving that person a message at this tree (`POST /trees/<id>/messages`) answers it automatically, and so does `POST /nudges/<memory_id>/dismiss`. When their memory is replaced by something new, it is suggested again. Only for users who adopted this tree.
+
+**Response `200`**: memories as above, plus the person's `profile_picture_path`.
+
+**Errors:** `401` not logged in · `403` you didn't adopt this tree · `404` tree not found
+
+#### `POST /nudges/<memory_id>/dismiss`
+
+"Not now": the tree stops suggesting this memory to you. Response `204`. **Errors:** `401` · `404` memory not found
+
 
 All message endpoints require `Authorization: Bearer <token>`. A message hangs at a tree for **one** person: an adopter leaves it for another adopter of the same tree, and only the two of them ever see it (admins only in the admin panel). Once the recipient has read it, it is deleted. URLs use the internal integer tree `id`, not `tree_code`. Deleting a user deletes the messages they wrote and those left for them; deleting a tree deletes its messages. A missing `recipient_id` column is added to existing databases on startup. Messages from the old public wall (no recipient) are kept but no longer shown.
 
@@ -495,6 +508,8 @@ Counts for your profile: `{"gifts_given": 5, "care_actions": 2, "wall_posts": 3}
 ### `POST /gifts/<id>/claim`
 
 Take a hanging thing. Response `201`: the claim with its `code` and the `gift`, including the note. Errors: `400` not a thing · `404` gift not found · `409` already taken · `429` you already took a gift in the last 7 days.
+
+A code that runs out (30 minutes) without being redeemed is released: the claim is deleted, the gift hangs on the tree again (`claim: null`), and it no longer counts towards the weekly limit. Only redeemed codes, and codes still valid, count.
 
 ### `GET /me/claims`
 

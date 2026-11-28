@@ -8,6 +8,12 @@ has at most one memory: something new replaces the old one.
 
 The classification runs in a background thread, so the chat doesn't wait for
 it. Memories older than RETENTION_DAYS are deleted.
+
+For a day after something is remembered, the tree it was told to suggests to
+its other adopters to write that person a few kind words or congratulations
+(`GET /trees/<id>/nudges`, and in the chat). Memories stay with their tree.
+Leaving the person a message at that tree, or saying "not now", ends the
+suggestion for that neighbour.
 """
 
 import json
@@ -20,7 +26,7 @@ from flask import Blueprint, abort, current_app
 
 import tree_chat
 from auth import current_user
-from db import TreeMemory, Tree, User, db
+from db import NudgeResponse, TreeMemory, Tree, User, db
 
 bp = Blueprint("tree_memory", __name__)
 log = logging.getLogger(__name__)
@@ -29,6 +35,7 @@ MODEL = tree_chat.MODEL  # the same model the tree chats with
 RETENTION_DAYS = tree_chat.MEMORY_DAYS  # the chat uses memories just as long
 RECENT_DAYS = 14  # what GET /trees/<id>/memories returns
 CONTEXT_MESSAGES = 4  # the user's message plus a few before it
+NUDGE_HOURS = 24  # how long the tree suggests writing to someone about it
 
 CLASSIFIER_PROMPT = """You help a neighbourhood app notice when people could use a kind word or would enjoy being congratulated. People chat with a street tree; you see the latest thing one person said (with a little context) and decide whether it is worth remembering for the neighbours who also look after this tree.
 
@@ -120,3 +127,64 @@ def list_memories(tree_id):
                 .filter(TreeMemory.tree_id == tree_id, TreeMemory.created_at >= since)
                 .order_by(TreeMemory.created_at.desc(), TreeMemory.id.desc()).limit(50))
     return [m.to_dict() for m in memories]
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC, as stored
+
+
+@bp.get("/trees/<int:tree_id>/nudges")
+def list_nudges(tree_id):
+    """For you, as an adopter of this tree: fellow adopters who told the tree
+    something good or bad in the last NUDGE_HOURS, newest first, so you can
+    write them a few words. Leaves out yourself and what you already answered
+    or dismissed."""
+    db.session.get(Tree, tree_id) or abort(404)
+    user = current_user()
+    if user.adopted_tree_id != tree_id:
+        abort(403, "Only the tree's community gets its suggestions")
+    return [{**m.to_dict(), "profile_picture_path": m.user.profile_picture_path}
+            for m in nudges_for(user, tree_id)]
+
+
+def nudges_for(user, tree_id):
+    """What other people told the tree `tree_id` in the last NUDGE_HOURS and
+    `user` hasn't answered or dismissed yet, newest first. Only people who
+    still adopt the tree (so `user` can leave them a message there)."""
+    answered = db.session.query(NudgeResponse.memory_id).filter_by(user_id=user.id)
+    return (TreeMemory.query.join(User, TreeMemory.user_id == User.id)
+            .filter(TreeMemory.tree_id == tree_id,
+                    TreeMemory.user_id != user.id,
+                    User.adopted_tree_id == tree_id,  # you can leave them a message
+                    TreeMemory.created_at >= _now() - timedelta(hours=NUDGE_HOURS),
+                    TreeMemory.id.not_in(answered))
+            .order_by(TreeMemory.created_at.desc(), TreeMemory.id.desc())
+            .all())
+
+
+@bp.post("/nudges/<int:memory_id>/dismiss")
+def dismiss_nudge(memory_id):
+    """"Not now": the tree stops suggesting this one to you."""
+    memory = db.session.get(TreeMemory, memory_id) or abort(404)
+    _respond(memory, current_user(), "dismissed")
+    db.session.commit()
+    return "", 204
+
+
+def answer_nudges(author, recipient, tree_id):
+    """`author` left `recipient` a message at the tree `tree_id`: that answers
+    what this tree suggested about them (called by messages.py; the caller
+    commits)."""
+    since = _now() - timedelta(hours=NUDGE_HOURS)
+    for memory in TreeMemory.query.filter(TreeMemory.user_id == recipient.id,
+                                          TreeMemory.tree_id == tree_id,
+                                          TreeMemory.created_at >= since):
+        _respond(memory, author, "sent")
+
+
+def _respond(memory, user, action):
+    response = NudgeResponse.query.filter_by(memory_id=memory.id, user_id=user.id).first()
+    if response is None:
+        db.session.add(NudgeResponse(memory=memory, user_id=user.id, action=action))
+    elif action == "sent":
+        response.action = action  # wrote after all

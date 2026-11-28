@@ -29,6 +29,10 @@ class TreeChat extends ChangeNotifier {
   static TreeChat of(RatschTree tree) =>
       _chats.putIfAbsent(tree.id, () => TreeChat._(tree));
 
+  /// Forgets every conversation (and what the trees suggested), when someone
+  /// else signs in: chats are per user.
+  static void forgetAll() => _chats.clear();
+
   final RatschTree tree;
   final List<ChatLine> lines = [];
 
@@ -73,6 +77,74 @@ class TreeChat extends ChangeNotifier {
     }
   }
 
+  /// Fellow adopters the tree suggests writing to (see [loadNudges]).
+  List<Nudge> nudges = const [];
+
+  /// The neighbour the tree suggests, picked at random among [nudges] and
+  /// kept while it is still open (so the bubble doesn't jump around).
+  Nudge? _picked;
+
+  /// What the tree suggests right now, before you start chatting: one of the
+  /// neighbours who told it something in the last day, at random.
+  Nudge? get nudge => lines.length <= 1 ? _picked : null;
+
+  void _pick() {
+    final kept = nudges.where((n) => n.memoryId == _picked?.memoryId);
+    _picked = kept.isNotEmpty
+        ? kept.first
+        : nudges.isEmpty
+        ? null
+        : nudges[math.Random().nextInt(nudges.length)];
+  }
+
+  /// The neighbour the tree just named in its answer (it knows whom to
+  /// suggest, e.g. when you ask whether anyone could use kind words).
+  Nudge? get mentionedNudge {
+    if (waiting || lines.length <= 1 || !lines.last.fromTree) return null;
+    final reply = lines.last.text.toLowerCase();
+    for (final n in nudges) {
+      final name = RegExp.escape(n.name.toLowerCase());
+      if (RegExp('\\b$name\\b').hasMatch(reply)) return n;
+    }
+    return null;
+  }
+
+  /// What the tree says to suggest [n].
+  static String nudgeText(Nudge n) => n.positive
+      ? 'Guess what, ${n.name} has good news! '
+            'Send a quick "well done"?'
+      : 'Psst… ${n.name} is having a rough time. '
+            'Send a few kind words?';
+
+  /// Asks the backend whom the tree should suggest (errors are ignored: no
+  /// suggestion then).
+  Future<void> loadNudges(ApiClient api) async {
+    final id = tree.backendId;
+    if (id == null) return;
+    try {
+      nudges = [for (final j in await api.treeNudges(id)) Nudge.fromJson(j)];
+    } catch (_) {
+      return;
+    }
+    _pick();
+    notifyListeners();
+  }
+
+  /// "Not now": the tree moves on to the next suggestion, if any.
+  Future<void> dismissNudge(ApiClient api, Nudge n) async {
+    nudges = [
+      for (final m in nudges)
+        if (m.memoryId != n.memoryId) m,
+    ];
+    _pick();
+    notifyListeners();
+    try {
+      await api.dismissNudge(n.memoryId);
+    } catch (_) {
+      // offline: it may come back next time
+    }
+  }
+
   /// Sends [text] and waits for the reply. Returns false if it failed
   /// ([error] says why); the message is then taken back out.
   Future<bool> send(ApiClient api, String text) async {
@@ -91,6 +163,8 @@ class TreeChat extends ChangeNotifier {
         weather: await _weatherLabel(api),
       );
       lines.add((fromTree: true, text: res.reply));
+      // It may have named a neighbour to write to: know who it means
+      loadNudges(api);
       return true;
     } on ApiException catch (e) {
       lines.removeLast();
@@ -105,18 +179,60 @@ class TreeChat extends ChangeNotifier {
 
 /// The tree's newest line in a big speech bubble (dots while it thinks),
 /// popping in with every new answer. Place it above the tree.
-class TreeChatBubble extends StatelessWidget {
-  const TreeChatBubble({super.key, required this.chat});
+///
+/// Before you start chatting it may instead suggest writing to a neighbour
+/// ([TreeChat.nudge]), with a button for that ([onWrite]) and "Not now".
+/// Only those buttons can be tapped; the rest lets touches through to the
+/// tree.
+class TreeChatBubble extends StatefulWidget {
+  const TreeChatBubble({super.key, required this.chat, this.api, this.onWrite});
 
   final TreeChat chat;
 
+  /// For loading suggestions and "Not now"; without it (or [onWrite]) the
+  /// tree suggests nothing.
+  final ApiClient? api;
+  final ValueChanged<Nudge>? onWrite;
+
+  @override
+  State<TreeChatBubble> createState() => _TreeChatBubbleState();
+}
+
+class _TreeChatBubbleState extends State<TreeChatBubble> {
+  bool? _onScreen;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Ask whom to suggest whenever the tree comes on screen (also when its
+    // tab is opened again).
+    final onScreen = TickerMode.valuesOf(context).enabled;
+    if (onScreen == _onScreen) return;
+    _onScreen = onScreen;
+    final api = widget.api;
+    if (onScreen && api != null && widget.onWrite != null) {
+      widget.chat.loadNudges(api);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final chat = widget.chat;
+    final api = widget.api;
+    final onWrite = widget.onWrite;
     return _HideableBubble(
       child: ListenableBuilder(
         listenable: chat,
         builder: (context, _) {
-          final text = chat.waiting ? null : chat.lastReply;
+          final suggests = onWrite != null && api != null;
+          // Its own suggestion before you chat, or a neighbour it named
+          final opening = suggests ? chat.nudge : null;
+          final nudge = opening ?? (suggests ? chat.mentionedNudge : null);
+          final text = opening != null
+              ? TreeChat.nudgeText(opening)
+              : chat.waiting
+              ? null
+              : chat.lastReply;
           return AnimatedSwitcher(
             duration: const Duration(milliseconds: 320),
             switchInCurve: Curves.easeOutBack,
@@ -125,10 +241,68 @@ class TreeChatBubble extends StatelessWidget {
               alignment: Alignment.bottomCenter,
               child: FadeTransition(opacity: anim, child: child),
             ),
-            child: SpeechBubble(key: ValueKey(text ?? '…'), text: text),
+            child: nudge == null
+                ? IgnorePointer(
+                    key: ValueKey(text ?? '…'),
+                    child: SpeechBubble(text: text),
+                  )
+                : SpeechBubble(
+                    key: ValueKey('nudge-${nudge.memoryId}-$text'),
+                    text: text,
+                    footer: _NudgeActions(
+                      nudge: nudge,
+                      onWrite: () => onWrite!(nudge),
+                      onNotNow: () => chat.dismissNudge(api!, nudge),
+                    ),
+                  ),
           );
         },
       ),
+    );
+  }
+}
+
+/// "Write to Alice" / "Not now" under the tree's suggestion.
+class _NudgeActions extends StatelessWidget {
+  const _NudgeActions({
+    required this.nudge,
+    required this.onWrite,
+    required this.onNotNow,
+  });
+
+  final Nudge nudge;
+  final VoidCallback onWrite;
+  final VoidCallback onNotNow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        FilledButton.icon(
+          onPressed: onWrite,
+          icon: Icon(
+            nudge.positive ? Icons.celebration_outlined : Icons.favorite_border,
+            size: 18,
+          ),
+          label: Text('Write to ${nudge.name}'),
+          style: FilledButton.styleFrom(
+            backgroundColor: RatschColors.forest,
+            foregroundColor: Colors.white,
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
+        TextButton(
+          onPressed: onNotNow,
+          style: TextButton.styleFrom(
+            foregroundColor: RatschColors.muted,
+            visualDensity: VisualDensity.compact,
+          ),
+          child: const Text('Not now'),
+        ),
+      ],
     );
   }
 }
@@ -371,14 +545,17 @@ class _TreeChatInputState extends State<TreeChatInput>
 /// A big comic-style speech bubble whose tail points down to the tree.
 /// Shows bouncing dots while [text] is null (the tree is thinking).
 class SpeechBubble extends StatelessWidget {
-  const SpeechBubble({super.key, required this.text});
+  const SpeechBubble({super.key, required this.text, this.footer});
 
   final String? text;
+
+  /// Shown under the text, e.g. buttons.
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: const _BubblePainter(opacity: _bubbleOpacity),
+      painter: _BubblePainter(opacity: _bubbleOpacity),
       child: Padding(
         // Extra bottom space for the tail.
         padding: const EdgeInsets.fromLTRB(
@@ -388,19 +565,29 @@ class SpeechBubble extends StatelessWidget {
           14 + _BubblePainter.tail,
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 150),
+          // Room for the buttons too, so they are never scrolled away
+          constraints: BoxConstraints(maxHeight: footer == null ? 150 : 280),
           child: text == null
               ? const SizedBox(height: 24, child: _TypingDots())
               : SingleChildScrollView(
-                  child: Text(
-                    text!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.35,
-                      fontWeight: FontWeight.w600,
-                      color: RatschColors.ink,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        text!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                          color: RatschColors.ink,
+                        ),
+                      ),
+                      if (footer != null) ...[
+                        const SizedBox(height: 10),
+                        footer!,
+                      ],
+                    ],
                   ),
                 ),
         ),
@@ -410,12 +597,15 @@ class SpeechBubble extends StatelessWidget {
 }
 
 class _BubblePainter extends CustomPainter {
-  const _BubblePainter({this.opacity = 1});
+  _BubblePainter({this.opacity = 1}) : dark = RatschColors.dark;
 
   static const tail = 16.0;
 
   /// Below 1 the tree shows through the bubble.
   final double opacity;
+
+  /// Painted in the dark look.
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -456,7 +646,7 @@ class _BubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BubblePainter oldDelegate) =>
-      oldDelegate.opacity != opacity;
+      oldDelegate.opacity != opacity || oldDelegate.dark != dark;
 }
 
 class _TypingDots extends StatefulWidget {

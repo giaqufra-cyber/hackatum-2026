@@ -98,6 +98,28 @@ class GiftTests(unittest.TestCase):
         self.assertEqual(self.redeem(code).json["status"], "expired")
         self.assertEqual(self.claim(second).status_code, 201)
 
+    def test_an_unredeemed_code_that_ran_out_frees_the_gift_and_the_week(self):
+        first, second = self.give().json["id"], self.give().json["id"]
+        code = self.claim(first).json["code"]
+        self.assertEqual(self.claim(second).status_code, 429)
+        with app.app_context():  # 31 minutes later, never shown at the shop
+            claim = Claim.query.filter_by(code=code).one()
+            claim.created_at -= timedelta(minutes=31)
+            claim.expires_at -= timedelta(minutes=31)
+            db.session.commit()
+        # The shop is told the code ran out
+        self.assertEqual(self.redeem(code).json["status"], "expired")
+        # The gift hangs again, for everyone
+        listed = self.client.get(f"/trees/{self.tree_id}/gifts", headers=self.headers("carol")).json
+        self.assertEqual([g["claim"] for g in listed if g["id"] == first], [None])
+        self.assertEqual(self.client.get("/me/claims", headers=self.headers("bob")).json, [])
+        # …and bob may take a gift again this week
+        code = self.claim(second).json["code"]
+        self.assertEqual(self.redeem(code).json["status"], "ok")
+        # A redeemed gift still counts for the week
+        self.assertEqual(self.claim(first).status_code, 429)
+        self.assertEqual(self.claim(first, user="carol").status_code, 201)
+
     def test_validation(self):
         for body in ({"tier": "gold"}, {"note": ""}, {"note": "x" * 201}, {"item": "caviar"},
                      {"shop_id": ""}, {"tier": "words", "note": " "},

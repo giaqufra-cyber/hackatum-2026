@@ -316,10 +316,7 @@ class _NoteCard extends StatelessWidget {
                     ),
                   Text(
                     timeAgo(gift.createdAt, now),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: RatschColors.muted,
-                    ),
+                    style: TextStyle(fontSize: 11, color: RatschColors.muted),
                   ),
                 ],
               ),
@@ -646,7 +643,7 @@ class _TicketState extends State<_Ticket> {
         const SizedBox(height: 16),
         // Pay it forward: hang the same thing for the next person.
         Panel(
-          color: const Color(0xFFF8E1DA),
+          color: RatschColors.soft(const Color(0xFFF8E1DA)),
           borderColor: GiftTier.thing.color.withValues(alpha: 0.4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

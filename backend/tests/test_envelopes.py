@@ -75,6 +75,32 @@ class EnvelopeTests(unittest.TestCase):
             for (_, top), (bottom, _) in zip(spans, spans[1:]):
                 self.assertLess(top, bottom)  # each in its own slice
 
+    def test_personal_messages_are_red_and_in_front(self):
+        d = {"height": 12.0, "base": 3.0, "crown_h": 9.0, "crown_r": 3.0, "trunk_r": 0.3}
+        parts = dict((name, tris) for tris, name, _ in envelope_nodes(d, 2, personal=1)[0]["parts"])
+        self.assertEqual(len(parts["red_paper"]), 2)  # one red envelope
+        self.assertEqual(len(parts["paper"]), 4)  # two cream ones
+        self.assertTrue({"red_paper_shade", "red_flap", "red_seal"} <= set(parts))
+        # "ONLY FOR YOU" written on the red one, below its seal, on its front
+        text = [p for t in parts["red_text"] for p in t]
+        self.assertGreater(len(parts["red_text"]), 40)
+        red = [p for t in parts["red_paper"] for p in t]
+        self.assertGreaterEqual(min(p[1] for p in text), min(p[1] for p in red))
+        self.assertLess(max(p[1] for p in text), max(p[1] for p in red))
+        self.assertGreater(min(p[2] for p in text), max(p[2] for p in red))  # in front
+        cream = dict((name, tris) for tris, name, _ in envelope_nodes(d, 3)[0]["parts"])
+        self.assertNotIn("red_text", cream)  # only personal ones say it
+        # The red one takes the first spot: low on the trunk, facing the camera
+        lowest = lambda tris: min(p[1] for t in tris for p in t)
+        self.assertLess(lowest(parts["red_paper"]), lowest(parts["paper"]))
+        with self.assertRaises(ValueError):
+            envelope_nodes(d, 2, personal=2)  # more than fit on the trunk
+        # Through the API
+        names = [n["name"] for n in gltf(self.model("&envelopes=1&personal=2").data)["nodes"]]
+        self.assertIn("envelopes", names)
+        for query in ("&personal=4", "&personal=-1", "&envelopes=2&personal=2", "&personal=x"):
+            self.assertEqual(self.model(query).status_code, 400, query)
+
     def test_no_envelopes(self):
         self.assertEqual(envelope_nodes({"height": 10, "base": 2, "crown_h": 8,
                                          "crown_r": 2, "trunk_r": 0.2}, 0)[0]["parts"], [])

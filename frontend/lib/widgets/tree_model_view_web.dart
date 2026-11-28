@@ -17,6 +17,7 @@ class TreeModelView extends StatefulWidget {
     required this.fallback,
     this.weather,
     this.envelopes = 0,
+    this.personal = 0,
     this.gifts = const [],
     this.mode,
   });
@@ -27,8 +28,10 @@ class TreeModelView extends StatefulWidget {
   /// night the tree is also shown darker.
   final Weather? weather;
 
-  /// Envelopes pinned to the trunk (0–3), for unread messages.
+  /// Envelopes pinned to the trunk: cream ones for unread notes on the
+  /// tree, red ones ([personal]) for personal messages; 3 at most together.
   final int envelopes;
+  final int personal;
 
   /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
   final List<String> gifts;
@@ -58,6 +61,7 @@ class _TreeModelViewState extends State<TreeModelView> {
       widget.backendId,
       widget.weather,
       widget.envelopes,
+      widget.personal,
       widget.gifts,
       widget.mode,
     );
@@ -68,6 +72,7 @@ class _TreeModelViewState extends State<TreeModelView> {
     int id,
     Weather? w,
     int envelopes,
+    int personal,
     List<String> gifts,
     String? mode,
   ) {
@@ -79,6 +84,7 @@ class _TreeModelViewState extends State<TreeModelView> {
       ?mode,
       ?w?.modelKey,
       if (envelopes > 0) 'mail$envelopes',
+      if (personal > 0) 'red$personal',
       if (gifts.isNotEmpty) gifts.join('+'),
     ].join('-');
     return _cache[key] ??=
@@ -89,6 +95,7 @@ class _TreeModelViewState extends State<TreeModelView> {
               intensity: w?.intensity,
               time: w?.time.name,
               envelopes: envelopes,
+              personal: personal,
               gifts: gifts,
               mode: mode,
             )

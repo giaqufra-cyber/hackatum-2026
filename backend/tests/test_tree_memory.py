@@ -15,7 +15,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///" + str(Path(_tmp.name) / "test
 import tree_chat
 from app import app
 from auth import issue_token
-from db import Message, Notification, Tree, TreeMemory, User, db
+from db import Message, Notification, NudgeResponse, Tree, TreeMemory, User, db
 
 
 def text_response(text, stop_reason="end_turn"):
@@ -46,7 +46,7 @@ class TreeMemoryTests(unittest.TestCase):
         app.config["TESTING"] = True
         app.config["TREE_MEMORY_SYNC"] = True
         with app.app_context():
-            for model in (TreeMemory, Notification, Message, Tree, User):
+            for model in (NudgeResponse, TreeMemory, Notification, Message, Tree, User):
                 db.session.query(model).delete()
             tree = Tree(tree_code="memory-tree", type="Tilia cordata")
             alice = User(username="alice", password_hash="unused", adopted_tree=tree)

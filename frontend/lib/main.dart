@@ -9,6 +9,7 @@ import 'screens/map_screen.dart';
 import 'screens/tree_profile_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
+import 'widgets/tree_chat.dart';
 
 void main() {
   final auth = AuthStore()..restore();
@@ -31,7 +32,10 @@ void connectAuth(AuthStore auth, RatschStore store) {
   auth.addListener(() {
     // What you have seen and unread is per user, not per phone
     final current = auth.isSignedIn ? auth.user?.id : null;
-    if (current != userId) store.forgetUser();
+    if (current != userId) {
+      TreeChat.forgetAll(); // first: the screens rebuild with a fresh chat
+      store.forgetUser();
+    }
     userId = current;
     store
         .syncAdoption(auth.isSignedIn ? auth.user?.adoptedTreeId : null)

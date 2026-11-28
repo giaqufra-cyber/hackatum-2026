@@ -3,7 +3,9 @@
 Flow for a "thing" gift: someone prepays an item at a partner shop and hangs it
 on a tree (`POST /trees/<id>/gifts`). Someone else under the tree takes it
 (`POST /gifts/<id>/claim`) and gets a code valid for 30 minutes, which the shop
-marks as redeemed (`POST /claims/redeem`). Payment and shop login are mocked.
+marks as redeemed (`POST /claims/redeem`). A code that runs out unredeemed is
+released: the gift hangs on the tree again and the taker's weekly limit is
+free again. Payment and shop login are mocked.
 """
 
 import secrets
@@ -46,6 +48,23 @@ def _new_code():
         code = f"RB-{s[:3]}-{s[3:]}"
         if not Claim.query.filter_by(code=code).first():
             return code
+
+
+def release_lapsed_claims():
+    """Codes that ran out without being redeemed: the gift hangs again and the
+    claim no longer counts towards its taker's weekly limit."""
+    lapsed = Claim.query.filter(Claim.redeemed_at.is_(None), Claim.expires_at < _now()).all()
+    for claim in lapsed:
+        db.session.delete(claim)
+    if lapsed:
+        db.session.commit()
+
+
+@bp.before_request
+def _release_before_reading():
+    # The shop still gets "expired" for a code that just ran out
+    if request.endpoint != "gifts.redeem":
+        release_lapsed_claims()
 
 
 def _gift_query():

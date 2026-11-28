@@ -281,9 +281,17 @@ class PseudoQr extends StatelessWidget {
   final String data;
   final double size;
 
+  /// Dark on white in both looks, like a real code (and with a white margin
+  /// on a dark card), so it stays easy to scan.
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _QrPainter(data));
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.all(size / 21),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(size / 21),
+    ),
+    child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
+  );
 }
 
 class _QrPainter extends CustomPainter {
@@ -294,7 +302,7 @@ class _QrPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const n = 21;
     final cell = size.width / n;
-    final ink = Paint()..color = RatschColors.ink;
+    final ink = Paint()..color = const Color(0xFF1C2A1F);
     final rnd = math.Random(data.hashCode);
     bool finder(int x, int y) {
       bool inBox(int ox, int oy) =>

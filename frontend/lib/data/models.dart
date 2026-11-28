@@ -126,6 +126,43 @@ class TreeMember {
   final DateTime? since;
 }
 
+/// The tree suggests writing to a fellow adopter who told it something good
+/// or bad in the last day (`GET /trees/<id>/nudges`).
+class Nudge {
+  const Nudge({
+    required this.memoryId,
+    required this.userId,
+    required this.name,
+    required this.summary,
+    required this.positive,
+    this.profilePicturePath,
+  });
+
+  factory Nudge.fromJson(Map<String, dynamic> json) => Nudge(
+    memoryId: json['id'] as int,
+    userId: json['user_id'] as int,
+    name: json['username'] as String,
+    summary: json['summary'] as String,
+    positive: json['mood'] == 'positive',
+    profilePicturePath: json['profile_picture_path'] as String?,
+  );
+
+  final int memoryId;
+  final int userId;
+  final String name;
+
+  /// What happened, in a few words ("job lost", "passed exam").
+  final String summary;
+
+  /// Good news (congratulate) rather than bad (a few kind words).
+  final bool positive;
+  final String? profilePicturePath;
+
+  /// Who to write to, for the message wall's composer.
+  TreeMember get member =>
+      TreeMember(name, userId: userId, profilePicturePath: profilePicturePath);
+}
+
 class RatschTree {
   RatschTree({
     required this.id,
@@ -147,10 +184,20 @@ class RatschTree {
     this.introduction,
   });
 
+  /// The app's key for the tree: `T-<backendId>` for a backend tree (made
+  /// only from [backendId], so one tree always has the same key), or
+  /// `RB-0001`… for a mock tree.
   final String id;
 
-  /// Id in the backend (`/trees/<id>`); null for mock trees.
+  /// Id in the backend (`/trees/<id>`); null for mock trees. This is the
+  /// tree's one real id: the database, the API and the admin panel ("#17")
+  /// all use it, and [id] is made from it (`T-17`).
   final int? backendId;
+
+  /// How the tree is named to people: its backend id like in the admin
+  /// panel ("#17"), or "demo" for a mock tree (guest mode; not in the
+  /// database).
+  String get label => backendId != null ? '#$backendId' : 'demo';
 
   /// Whether `GET /trees/<backendId>/model` has a 3D scan of this tree.
   final bool hasModel;
@@ -199,6 +246,7 @@ class Gift {
     this.authorProfilePicturePath,
     this.mine = false,
     this.pinned = false,
+    this.read = false,
   });
 
   /// A gift from `GET /trees/<id>/gifts` (or nested in a claim) on the
@@ -243,6 +291,7 @@ class Gift {
       hasPhoto: json['has_photo'] as bool? ?? false,
       mine: json['mine'] == true,
       pinned: json['pinned'] == true,
+      read: json['read'] == true,
     );
     final claim = json['claim'];
     if (claim is Map<String, dynamic>) {
@@ -275,6 +324,10 @@ class Gift {
 
   /// A note you can read without using it up.
   bool get noteOpen => pinned;
+
+  /// You read this note already (it stays on the tree for you only when
+  /// pinned).
+  bool read;
 
   /// Thing gifts.
   final ThingItem? item;

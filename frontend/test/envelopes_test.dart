@@ -13,6 +13,8 @@ Map<String, dynamic> _message(int id) => {
   'tree_id': 5,
   'author_id': 2,
   'author_username': 'bob',
+  'recipient_id': 1, // for you
+  'recipient_username': 'alice',
   'content': 'Hi $id',
   'created_at': '2026-11-28T12:00:00Z',
 };
@@ -44,11 +46,15 @@ void main() {
     for (final MapEntry(key: unread, value: envelopes) in expected.entries) {
       messages = unread;
       await store.loadWall(id);
-      expect(store.envelopesFor(id), envelopes, reason: '$unread unread');
+      expect(
+        store.envelopesFor(id).personal,
+        envelopes,
+        reason: '$unread unread',
+      );
     }
     // Reading the wall takes them down again.
     store.markWallSeen(id);
-    expect(store.envelopesFor(id), 0);
+    expect(store.envelopesFor(id).personal, 0);
 
     await api.treeModel(5, envelopes: 2);
     expect(requests.last.queryParameters, {'envelopes': '2'});
@@ -120,7 +126,7 @@ void main() {
     final id = store.adoptedTreeId!;
     expect(store.inReach(store.tree(id)), isFalse);
     expect(store.newWallCount(id), 4);
-    expect(store.envelopesFor(id), 2);
+    expect(store.envelopesFor(id).personal, 2);
     expect(store.wallFor(id), hasLength(4)); // loaded for the wall
 
     // Opening the wall marks them read on the backend.
@@ -141,5 +147,72 @@ void main() {
     await restarted.checkAdoptedTreeMessages();
     await pumpEventQueue();
     expect(restarted.newWallCount(restarted.adoptedTreeId!), 0);
+  });
+
+  test('notes on the tree hang as cream envelopes, personal messages as red '
+      'ones, three at most together', () async {
+    var notes = <Map<String, dynamic>>[];
+    var messages = 0;
+    final requests = <Uri>[];
+    Map<String, dynamic> note(int id, {bool mine = false, bool read = false}) =>
+        {
+          'id': id,
+          'tree_id': 5,
+          'tier': 'words',
+          'note': '',
+          'author_username': 'bob',
+          'anonymous': false,
+          'mine': mine,
+          'pinned': read,
+          'read': read,
+          'has_photo': false,
+          'created_at': '2026-11-28T10:00:00Z',
+          'claim': null,
+        };
+    final client = MockClient((req) async {
+      requests.add(req.url);
+      return switch (req.url.path) {
+        '/trees/5' => http.Response(
+          jsonEncode({'id': 5, 'latitude': 48.1, 'longitude': 11.5}),
+          200,
+        ),
+        '/trees/5/gifts' => http.Response(jsonEncode(notes), 200),
+        '/trees/5/messages' => http.Response(
+          jsonEncode([for (var i = messages; i > 0; i--) _message(i)]),
+          200,
+        ),
+        _ => http.Response.bytes(Uint8List(4), 200),
+      };
+    });
+    final api = ApiClient(client: client)..token = 'secret';
+    final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
+    await store.syncAdoption(5);
+    final id = store.adoptedTreeId!;
+    Future<({int notes, int personal})> envelopes(
+      int unreadNotes,
+      int personal,
+    ) async {
+      notes = [
+        for (var i = 1; i <= unreadNotes; i++) note(i),
+        note(90, mine: true), // yours: nothing to read
+        note(91, read: true), // pinned, read already
+      ];
+      messages = personal;
+      await store.loadGifts(id);
+      await store.loadWall(id);
+      return store.envelopesFor(id);
+    }
+
+    expect(await envelopes(0, 0), (notes: 0, personal: 0));
+    expect(await envelopes(2, 0), (notes: 1, personal: 0));
+    expect(await envelopes(0, 4), (notes: 0, personal: 2));
+    expect(await envelopes(1, 1), (notes: 1, personal: 1));
+    // Only 3 fit: each kind keeps at least one, red first
+    expect(await envelopes(6, 6), (notes: 1, personal: 2));
+    expect(await envelopes(6, 1), (notes: 2, personal: 1));
+    expect(await envelopes(1, 6), (notes: 1, personal: 2));
+
+    await api.treeModel(5, envelopes: 1, personal: 2);
+    expect(requests.last.queryParameters, {'envelopes': '1', 'personal': '2'});
   });
 }

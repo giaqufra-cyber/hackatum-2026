@@ -277,7 +277,7 @@ class _TreePreview extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${formatDistance(dist)} · ${walkMinutes(dist)} min walk · ${tree.id}',
+                          '${formatDistance(dist)} · ${walkMinutes(dist)} min walk · ${tree.label}',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: RatschColors.muted,

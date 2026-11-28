@@ -72,6 +72,8 @@ def chat(tree_id):
     messages = _parse_messages(data.get("messages"))
     tree_name = _short_text(data.get("tree_name"), 40)
     weather = _short_text(data.get("weather"), 80)
+    from tree_memory import nudges_for  # tree_memory imports this module
+    neighbours = nudges_for(user, tree.id)
 
     try:
         # Claude Haiku 5.5 has no server-side refusal fallback; a decline is
@@ -79,7 +81,7 @@ def chat(tree_id):
         response = client().messages.create(
             model=MODEL,
             max_tokens=10000,
-            system=persona(tree, tree_name, weather, _memory_of(user, tree)),
+            system=persona(tree, tree_name, weather, _memory_of(user, tree), neighbours),
             messages=messages,
             output_config={"effort": "low"},  # casual chat, short answers
         )
@@ -155,9 +157,11 @@ def _ago(when):
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
-def persona(tree, name=None, weather=None, memory=None):
+def persona(tree, name=None, weather=None, memory=None, neighbours=()):
     """System prompt that lets the model speak as this tree. `memory` is what
-    this person told the tree recently (a TreeMemory), if anything."""
+    this person told the tree recently (a TreeMemory), if anything;
+    `neighbours` are fellow adopters' memories from the last day that this
+    person could react to (see tree_memory.nudges_for)."""
     facts = [f"Species: {tree.type or 'unknown (nobody has identified you yet)'}"]
     if tree.height:
         facts.append(f"Height: about {tree.height:.0f} m")
@@ -182,4 +186,9 @@ Keep every reply short: it appears in a small speech bubble above your crown, so
 About you:
 - """ + "\n- ".join(facts) + (f"""
 
-Something this person told you {_ago(memory.created_at)}: "{memory.summary}" ({memory.mood}). If it fits, gently come back to it, like asking how they're doing now or sharing their joy again, but only once and never pushy; if they want to talk about something else, follow them.""" if memory else "")
+Something this person told you {_ago(memory.created_at)}: "{memory.summary}" ({memory.mood}). If it fits, gently come back to it, like asking how they're doing now or sharing their joy again, but only once and never pushy; if they want to talk about something else, follow them.""" if memory else "") + ("""
+
+Neighbours who also adopted you and could use a kind word or a congratulation today:
+- """ + "\n- ".join(f'{m.user.username}: "{m.summary}" ({m.mood})' for m in neighbours) + """
+
+If the person asks whether anyone could use some kindness or good wishes, or it fits the conversation naturally, mention one of them by name and suggest leaving them a few words through the app (a button to write to them appears under your bubble). Share only those few words, never guess details, and don't bring it up more than once.""" if neighbours else "")

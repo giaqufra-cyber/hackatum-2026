@@ -92,9 +92,11 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(getattr(self.client, method)(path).status_code, 401)
 
     def test_unread_messages_per_tree(self):
-        # alice adopted tree one (bob joins later, which notifies her too)
-        self.adopt('alice'); self.adopt('bob'); self.message('bob'); self.message('bob')
-        self.join_quietly('charlie', 1); self.message('charlie', 1)
+        # alice adopted tree one (bob joins later, which notifies her too) and
+        # bob writes to her twice; charlie on tree two doesn't count
+        self.adopt('alice'); self.adopt('bob')
+        self.message('bob', to='alice'); self.message('bob', to='alice')
+        self.join_quietly('charlie', 1)
         count = lambda query: self.client.get('/notifications/unread-count' + query,
                                               headers=self.headers('alice')).json['unread_count']
         tree = f'?tree_id={self.trees[0]}&type=new_message'
