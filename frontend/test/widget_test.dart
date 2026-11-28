@@ -164,10 +164,11 @@ void main() {
   testWidgets('Demo: take a gift', (tester) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);
+    await store.adopt(store.demoTree.id);
     await tester.pumpWidget(RatschApp(store: store, playActivation: false));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('Tree'));
+    await _tap(tester, find.text('My tree'));
     await _tap(tester, find.textContaining('Take a gift'));
     await _tap(tester, find.text("Demo: I'm under the tree"));
     await _tap(tester, find.text('Coffee'));
@@ -188,5 +189,32 @@ void main() {
     await _tap(tester, find.text('City dashboard'));
     expect(find.text('City dashboard'), findsOneWidget);
     expect(find.text('Gifts per district'), findsOneWidget);
+  });
+
+  testWidgets('My tree: hint without adoption, other trees open over the map', (
+    tester,
+  ) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    store.moveUser(LatLon(store.demoTree.lat, store.demoTree.lon));
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('My tree'));
+    expect(find.text('No tree adopted yet'), findsOneWidget);
+
+    // Opening a tree from the map shows it over the map, not in the tab.
+    await _tap(tester, find.text('Find a tree'));
+    await _tap(tester, find.text('Open'));
+    expect(find.byTooltip('Close'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Close'));
+
+    await _tap(tester, find.text('My tree'));
+    expect(find.text('No tree adopted yet'), findsOneWidget);
+
+    await store.adopt(store.demoTree.id);
+    await tester.pumpAndSettle();
+    expect(find.text(store.demoTree.title), findsOneWidget);
+    expect(find.byTooltip('Close'), findsNothing);
   });
 }

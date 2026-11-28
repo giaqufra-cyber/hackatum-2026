@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
@@ -103,6 +104,9 @@ class _TreeModelViewState extends State<TreeModelView> {
               // tilt, no panning.
               ..setAttribute('min-camera-orbit', 'auto 45deg auto')
               ..setAttribute('max-camera-orbit', 'auto 95deg auto')
+              // Fixed field of view, so zooming can't narrow it further
+              ..setAttribute('field-of-view', '30deg')
+              ..setAttribute('min-field-of-view', '30deg')
               ..setAttribute('disable-pan', '')
               ..setAttribute('auto-rotate', '')
               // Plays the weather animation (rain, snow, drifting clouds, …)
@@ -113,6 +117,18 @@ class _TreeModelViewState extends State<TreeModelView> {
                 widget.weather?.isDay == false ? '0.6' : '1.1',
               )
               ..setAttribute('interaction-prompt', 'none');
+            // Once loaded, let the camera get only 15% closer than where it
+            // starts (percentages in min-camera-orbit don't limit the zoom).
+            el.addEventListener(
+              'load',
+              ((web.Event _) {
+                final orbit = (el as JSObject).callMethod<JSObject>(
+                  'getCameraOrbit'.toJS,
+                );
+                final r = (orbit['radius'] as JSNumber).toDartDouble;
+                el.setAttribute('min-camera-orbit', 'auto 45deg ${r * 0.85}m');
+              }).toJS,
+            );
             el.style
               ..width = '100%'
               ..height = '100%'

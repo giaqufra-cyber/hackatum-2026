@@ -13,12 +13,38 @@ import 'give_flow_screen.dart';
 import 'take_flow_screen.dart';
 
 /// Screen 2 — Tree profile: the tree's 3D model (`GET /trees/<id>/model`),
-/// a few facts and the Adopt / Give / Take actions.
+/// a few facts and the Adopt / Give / Take actions. Shown in the "My tree"
+/// tab for the adopted tree and as an overlay over the map for all others.
 class TreeProfileScreen extends StatelessWidget {
-  const TreeProfileScreen({super.key, required this.treeId, this.onBack});
+  const TreeProfileScreen({super.key, required this.treeId, this.onClose});
 
   final String treeId;
-  final VoidCallback? onBack;
+
+  /// Shows a close button (in the map overlay).
+  final VoidCallback? onClose;
+
+  /// Opens [treeId] as an overlay over the current screen.
+  static Future<void> openOverlay(BuildContext context, String treeId) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: RatschColors.cream,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        builder: (ctx) => FractionallySizedBox(
+          heightFactor: 0.94,
+          child: SafeArea(
+            top: false,
+            child: TreeProfileScreen(
+              treeId: treeId,
+              onClose: () => Navigator.pop(ctx),
+            ),
+          ),
+        ),
+      );
 
   void _give(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => GiveFlowScreen(treeId: treeId)),
@@ -49,14 +75,14 @@ class TreeProfileScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Row(
               children: [
-                CircleIconButton(
-                  icon: Icons.map_outlined,
-                  tooltip: 'Back to map',
-                  onTap: onBack,
-                ),
+                if (onClose != null)
+                  CircleIconButton(
+                    icon: Icons.close,
+                    tooltip: 'Close',
+                    onTap: onClose,
+                  ),
                 const Spacer(),
-                const MoreMenuButton(),
-              ],
+              ]
             ),
           ),
           Expanded(
@@ -242,6 +268,62 @@ class TreeProfileScreen extends StatelessWidget {
               }
             },
             child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The "My tree" tab: always the adopted tree, or a hint to find one.
+class MyTreeScreen extends StatelessWidget {
+  const MyTreeScreen({super.key, required this.onFindTree});
+
+  /// Switches to the map.
+  final VoidCallback onFindTree;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = RatschScope.of(context).adoptedTreeId;
+    if (id != null) {
+      return TreeProfileScreen(key: ValueKey('my-tree-$id'), treeId: id);
+    }
+    return SafeArea(
+      child: Stack(
+        children: [
+          const Positioned(top: 8, right: 12, child: MoreMenuButton()),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.park_outlined,
+                    size: 56,
+                    color: RatschColors.forest,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'No tree adopted yet',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Open a tree on the map and tap the heart to make it yours.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: RatschColors.muted),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: onFindTree,
+                    icon: const Icon(Icons.map_outlined, size: 18),
+                    label: const Text('Find a tree'),
+                    style: pillButton(),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

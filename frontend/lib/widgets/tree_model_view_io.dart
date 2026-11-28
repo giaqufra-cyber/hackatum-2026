@@ -55,6 +55,21 @@ class _TreeModelViewState extends State<TreeModelView> {
     return true;
   }
 
+  /// Once the model is loaded, lets the camera get only 15% closer than
+  /// where it starts. Percentages in `min-camera-orbit` don't limit the zoom,
+  /// so this reads the start distance in metres and sets it from that.
+  static const _zoomLimitJs = '''
+customElements.whenDefined('model-viewer').then(function () {
+  document.querySelectorAll('model-viewer').forEach(function (mv) {
+    function limit() {
+      var r = mv.getCameraOrbit().radius;
+      mv.minCameraOrbit = 'auto 45deg ' + (r * 0.85) + 'm';
+    }
+    if (mv.loaded) limit(); else mv.addEventListener('load', limit);
+  });
+});
+''';
+
   Future<File>? _file;
 
   @override
@@ -117,7 +132,12 @@ class _TreeModelViewState extends State<TreeModelView> {
           // Spin freely around the trunk, but tilt only between a slightly
           // raised view and just below eye level (never straight above or
           // below), and no panning.
+          // Zoom: a fixed field of view, or model-viewer keeps zooming by
+          // narrowing it; how close the camera may get is set in [_zoomLimitJs].
           minCameraOrbit: 'auto 45deg auto',
+          fieldOfView: '30deg',
+          minFieldOfView: '30deg',
+          relatedJs: _zoomLimitJs,
           maxCameraOrbit: 'auto 95deg auto',
           disablePan: true,
           autoRotate: true,

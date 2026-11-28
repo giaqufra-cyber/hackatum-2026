@@ -93,8 +93,9 @@ class _NoStretchScrollBehavior extends MaterialScrollBehavior {
       const ClampingScrollPhysics();
 }
 
-/// Bottom-nav shell: Map and Tree. Profile and the City dashboard live in
-/// the "⋮" menu.
+/// Bottom-nav shell: Map and My tree (the adopted tree). Other trees open as
+/// an overlay over the map. Profile and the City dashboard live in the "⋮"
+/// menu.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, this.playActivation = true});
 
@@ -106,24 +107,25 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const _map = 0;
-  static const _tree = 1;
+  static const _myTree = 1;
 
   int _index = _map;
   String? _selectedId;
-  String? _treeId;
 
   void _go(int i) => setState(() => _index = i);
 
-  void _openTree(String id) => setState(() {
-    _treeId = id;
-    _selectedId = id;
-    _index = _tree;
-  });
+  /// Your own tree opens in its tab, every other one over the map.
+  void _openTree(String id) {
+    setState(() => _selectedId = id);
+    if (id == RatschScope.read(context).adoptedTreeId) {
+      _go(_myTree);
+    } else {
+      TreeProfileScreen.openOverlay(context, id);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final store = RatschScope.of(context);
-    final treeId = _treeId ?? store.adoptedTreeId ?? store.startTreeId;
     return Scaffold(
       body: IndexedStack(
         index: _index,
@@ -134,11 +136,7 @@ class _HomeShellState extends State<HomeShell> {
             onOpenTree: _openTree,
             playActivation: widget.playActivation,
           ),
-          TreeProfileScreen(
-            key: ValueKey('tree-$treeId'),
-            treeId: treeId,
-            onBack: () => _go(_map),
-          ),
+          MyTreeScreen(onFindTree: () => _go(_map)),
         ],
       ),
       bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),
