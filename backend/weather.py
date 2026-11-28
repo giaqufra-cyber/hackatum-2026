@@ -1,6 +1,8 @@
 """Current Munich weather translated into the app's discrete weather states."""
 
 import math
+import threading
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -12,7 +14,14 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 MUNICH_LATITUDE = 48.1372
 MUNICH_LONGITUDE = 11.5756
 
-# Keep the state and intensity consistent with frontend/lib/data/weather.dart.
+# Answers are reused for this long (app.config["WEATHER_CACHE_SECONDS"]
+# overrides it), so the app gets the weather instantly and Open-Meteo is asked
+# at most every few minutes.
+CACHE_SECONDS = 600
+_cache = {"at": None, "data": None}
+_cache_lock = threading.Lock()
+
+# The app's WeatherKind names; also the `weather` values of GET /trees/<id>/model.
 WMO_WEATHER = {
     0: ("clear", 0), 1: ("clear", 0), 2: ("partlyCloudy", 0), 3: ("cloudy", 0),
     45: ("fog", 0.7), 48: ("fog", 0.7),
@@ -63,10 +72,22 @@ def current_munich_weather():
     }
 
 
+def cached_munich_weather():
+    """current_munich_weather(), reused for CACHE_SECONDS."""
+    max_age = current_app.config.get("WEATHER_CACHE_SECONDS", CACHE_SECONDS)
+    with _cache_lock:
+        if _cache["at"] is not None and time.monotonic() - _cache["at"] < max_age:
+            return _cache["data"]
+    data = current_munich_weather()
+    with _cache_lock:
+        _cache.update(at=time.monotonic(), data=data)
+    return data
+
+
 @bp.get("/weather")
 def weather():
     try:
-        data = current_munich_weather()
+        data = cached_munich_weather()
     except (requests.RequestException, ValueError, KeyError, TypeError, OverflowError):
         current_app.logger.warning("Unable to retrieve valid Munich weather", exc_info=True)
         return {"error": "Weather information is temporarily unavailable"}, 502

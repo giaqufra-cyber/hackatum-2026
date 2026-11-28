@@ -133,7 +133,10 @@ class ApiClient {
 
   /// `GET /trees/<id>/messages` → the tree's message wall, newest first.
   /// With [afterId] only the messages newer than that message id (polling).
-  Future<List<Map<String, dynamic>>> treeMessages(int id, {int? afterId}) async {
+  Future<List<Map<String, dynamic>>> treeMessages(
+    int id, {
+    int? afterId,
+  }) async {
     final query = afterId == null ? '' : '?after_id=$afterId';
     final json =
         await _send('GET', '/trees/$id/messages$query') as List<dynamic>;
@@ -232,10 +235,28 @@ class ApiClient {
     );
   }
 
+  /// `GET /weather` → the current Munich weather (`kind`, `intensity`,
+  /// `is_day`, `temperature_c`, …). Needs a token.
+  Future<Map<String, dynamic>> weather() async =>
+      await _send('GET', '/weather') as Map<String, dynamic>;
+
   /// `GET /trees/<id>/model` → the tree's low-poly 3D model as binary glTF
-  /// (`.glb`, around 0.5 MB), in the current season's look. Needs a token.
-  Future<Uint8List> treeModel(int id) async {
-    final request = http.Request('GET', Uri.parse('$baseUrl/trees/$id/model'));
+  /// (`.glb`, around 0.5 MB), in the current season's look. With [weather]
+  /// (a `kind` from [weather]) it comes with an animated low-poly sky: rain,
+  /// snow, sun or moon, … Needs a token.
+  Future<Uint8List> treeModel(
+    int id, {
+    String? weather,
+    double? intensity,
+    bool night = false,
+  }) async {
+    final query = weather == null
+        ? ''
+        : '?${Uri(queryParameters: {'weather': weather, 'intensity': ?intensity?.toStringAsFixed(2), 'night': '$night'}).query}';
+    final request = http.Request(
+      'GET',
+      Uri.parse('$baseUrl/trees/$id/model$query'),
+    );
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     final http.Response response;
     try {

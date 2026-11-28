@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,9 +12,10 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ.setdefault("DATABASE_URL", "sqlite:///" + str(Path(_tmp.name) / "test.db"))
 
 import tree_chat
+import tree_memory
 from app import app
 from auth import issue_token
-from db import Message, Notification, Tree, User, db
+from db import Message, Notification, Tree, TreeMemory, User, db
 
 
 class FakeClient:
@@ -36,6 +38,7 @@ class TreeChatTests(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
         with app.app_context():
+            db.session.query(TreeMemory).delete()
             db.session.query(Notification).delete()
             db.session.query(Message).delete()
             db.session.query(Tree).delete()
@@ -46,14 +49,18 @@ class TreeChatTests(unittest.TestCase):
             user = User(username="alice", password_hash="unused", adopted_tree=tree)
             db.session.add_all([user, tree, other])
             db.session.commit()
-            self.tree_id, self.other_id = tree.id, other.id
+            self.tree_id, self.other_id, self.user_id = tree.id, other.id, user.id
             self.headers = {"Authorization": "Bearer " + issue_token(user)}
         self.client = app.test_client()
         self.fake = FakeClient()
         tree_chat._client = self.fake
+        # Memory has its own tests (test_tree_memory.py)
+        self.saved_remember = tree_memory.remember_later
+        tree_memory.remember_later = lambda *args: None
 
     def tearDown(self):
         tree_chat._client = None
+        tree_memory.remember_later = self.saved_remember
 
     def chat(self, messages, **extra):
         return self.client.post(f"/trees/{self.tree_id}/chat", headers=self.headers,
@@ -74,6 +81,30 @@ class TreeChatTests(unittest.TestCase):
         self.assertIn("about 14 m", call["system"])
         self.assertIn("0° · Overcast", call["system"])
         self.assertEqual(call["model"], tree_chat.MODEL)
+
+    def test_the_tree_remembers_what_you_told_it(self):
+        with app.app_context():
+            db.session.add(TreeMemory(tree_id=self.tree_id, user_id=self.user_id,
+                                      summary="job lost", mood="negative"))
+            db.session.commit()
+        self.chat([{"role": "user", "content": "Hi again"}])
+        system = self.fake.calls[0]["system"]
+        self.assertIn('Something this person told you today: "job lost" (negative)', system)
+
+    def test_no_memory_from_another_tree_or_when_too_old(self):
+        with app.app_context():
+            db.session.add(TreeMemory(tree_id=self.other_id, user_id=self.user_id,
+                                      summary="new job", mood="positive"))
+            db.session.commit()
+        self.chat([{"role": "user", "content": "Hi"}])
+        self.assertNotIn("new job", self.fake.calls[-1]["system"])
+        with app.app_context():
+            memory = TreeMemory.query.one()
+            memory.tree_id = self.tree_id
+            memory.created_at = datetime.utcnow() - timedelta(days=tree_chat.MEMORY_DAYS + 1)
+            db.session.commit()
+        self.chat([{"role": "user", "content": "Hi"}])
+        self.assertNotIn("Something this person told you", self.fake.calls[-1]["system"])
 
     def test_refusal_gets_an_in_character_reply(self):
         tree_chat._client = FakeClient(text="", stop_reason="refusal")

@@ -191,11 +191,15 @@ def is_conifer(tree_type):
 
 # --- Entry point -------------------------------------------------------------
 
-def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None):
+def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None,
+                       weather=None, intensity=0.6, night=False):
     """Return the .glb bytes of a cute low-poly version of `tree`.
 
     `detail` is a key of DETAIL_LEVELS or a dict with the same keys;
     `ground` adds the ground tile. `mode` selects a season or festival.
+    `weather` (a weather_scene.KINDS value) adds an animated low-poly sky:
+    clouds, sun or moon, rain, snow, fog, lightning; `intensity` (0..1) sets
+    how hard it rains or snows, `night` shows a moon and stars.
     """
     q = DETAIL_LEVELS[detail] if isinstance(detail, str) else detail
     if season is not None and mode is not None:
@@ -264,8 +268,15 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
     if ground:
         # Own random stream, so adding the ground doesn't change the tree
         _ground(parts, colors, d, q, random.Random(f"ground-{seed}"), mode)
+    nodes = []
+    if weather:
+        from weather_scene import COLORS, weather_nodes  # weather_scene imports this module
+        nodes = weather_nodes(d, weather, intensity, night, random.Random(f"weather-{seed}"))
+        for node in nodes:
+            node["parts"] = [(tris, _hex_to_linear(COLORS[name]), name, opts)
+                             for tris, name, opts in node["parts"]]
     return _to_glb([(tris, _hex_to_linear(colors[name]), name)
-                    for name, tris in parts.items() if tris], mode)
+                    for name, tris in parts.items() if tris], mode, nodes)
 
 
 def _seasonal_accent(genus, options, season):
@@ -1117,8 +1128,15 @@ def _hex_to_linear(color):
 
 # --- glTF binary -------------------------------------------------------------
 
-def _to_glb(parts, mode):
-    """parts: [(triangles, linear rgb, name)] -> .glb bytes, one material per part."""
+def _to_glb(parts, mode, extra_nodes=()):
+    """parts: [(triangles, linear rgb, name)] -> .glb bytes, one material per part.
+
+    extra_nodes: [{"name", "parts": [(triangles, linear rgb, name, opts)],
+    "translation"?, "animation"?}] become own nodes next to the tree; opts may
+    set "emissive" (0..1 glow) and "alpha" (< 1 is see-through). Each
+    animation is {"path", "interpolation", "times", "values"}; all of them are
+    joined into one looping glTF animation.
+    """
     extras = {"season": base_season(mode)}
     if mode in FESTIVAL_SEASONS:
         extras["mode"] = mode
@@ -1128,28 +1146,70 @@ def _to_glb(parts, mode):
             "meshes": [{"primitives": []}], "materials": [], "accessors": [], "bufferViews": []}
     blob = bytearray()
 
-    def add_view(data, **accessor):
-        gltf["bufferViews"].append({"buffer": 0, "byteOffset": len(blob),
-                                    "byteLength": len(data), "target": 34962})
+    def add_view(data, target=34962, **accessor):
+        view = {"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)}
+        if target:
+            view["target"] = target
+        gltf["bufferViews"].append(view)
         blob.extend(data)
         gltf["accessors"].append({"bufferView": len(gltf["bufferViews"]) - 1,
-                                  "componentType": 5126, "type": "VEC3", **accessor})
+                                  "componentType": 5126, **accessor})
         return len(gltf["accessors"]) - 1
 
-    for tris, color, name in parts:
+    def add_primitive(mesh, tris, color, name, opts=None):
+        opts = opts or {}
         positions = [v for tri in tris for v in tri]
         normals = [n for tri in tris for n in [_normal(tri)] * 3]
         pos_acc = add_view(struct.pack(f"<{len(positions) * 3}f", *(c for v in positions for c in v)),
-                           count=len(positions),
+                           type="VEC3", count=len(positions),
                            min=[min(v[i] for v in positions) for i in range(3)],
                            max=[max(v[i] for v in positions) for i in range(3)])
         nrm_acc = add_view(struct.pack(f"<{len(normals) * 3}f", *(c for n in normals for c in n)),
-                           count=len(normals))
-        gltf["materials"].append({"name": name, "pbrMetallicRoughness": {
-            "baseColorFactor": [*color, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.9}})
-        gltf["meshes"][0]["primitives"].append({
+                           type="VEC3", count=len(normals))
+        alpha = opts.get("alpha", 1.0)
+        material = {"name": name, "pbrMetallicRoughness": {
+            "baseColorFactor": [*color, alpha], "metallicFactor": 0.0, "roughnessFactor": 0.9}}
+        if opts.get("emissive"):
+            material["emissiveFactor"] = [c * opts["emissive"] for c in color]
+        if alpha < 1:
+            material["alphaMode"] = "BLEND"
+            material["doubleSided"] = True
+        gltf["materials"].append(material)
+        mesh["primitives"].append({
             "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc},
             "material": len(gltf["materials"]) - 1})
+
+    for tris, color, name in parts:
+        add_primitive(gltf["meshes"][0], tris, color, name)
+
+    samplers, channels = [], []
+    for spec in extra_nodes:
+        mesh = {"primitives": []}
+        for tris, color, name, opts in spec["parts"]:
+            if tris:
+                add_primitive(mesh, tris, color, name, opts)
+        if not mesh["primitives"]:
+            continue
+        gltf["meshes"].append(mesh)
+        node = {"mesh": len(gltf["meshes"]) - 1, "name": spec["name"]}
+        if "translation" in spec:
+            node["translation"] = list(spec["translation"])
+        gltf["nodes"].append(node)
+        node_index = len(gltf["nodes"]) - 1
+        gltf["scenes"][0]["nodes"].append(node_index)
+        anim = spec.get("animation")
+        if anim:
+            times, values = anim["times"], anim["values"]
+            t_acc = add_view(struct.pack(f"<{len(times)}f", *times), target=None,
+                             type="SCALAR", count=len(times), min=[min(times)], max=[max(times)])
+            width = len(values[0])
+            v_acc = add_view(struct.pack(f"<{len(values) * width}f", *(c for v in values for c in v)),
+                             target=None, type=f"VEC{width}", count=len(values))
+            samplers.append({"input": t_acc, "output": v_acc, "interpolation": anim["interpolation"]})
+            channels.append({"sampler": len(samplers) - 1,
+                             "target": {"node": node_index, "path": anim["path"]}})
+    if channels:
+        gltf["animations"] = [{"name": "weather", "samplers": samplers, "channels": channels}]
 
     gltf["buffers"] = [{"byteLength": len(blob)}]
     json_chunk = json.dumps(gltf, separators=(",", ":")).encode()

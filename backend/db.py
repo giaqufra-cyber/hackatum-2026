@@ -39,6 +39,7 @@ class User(db.Model):
     trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
     adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
     messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
+    tree_memories = db.relationship("TreeMemory", back_populates="user", cascade="all, delete-orphan")
     # Deleting a user keeps their gifts and claims (author/claimer becomes NULL)
     gifts = db.relationship("Gift", back_populates="author")
     claims = db.relationship("Claim", back_populates="user")
@@ -98,6 +99,7 @@ class Tree(db.Model):
     adopters = db.relationship("User", back_populates="adopted_tree",
                                foreign_keys="User.adopted_tree_id")
     messages = db.relationship("Message", back_populates="tree", cascade="all, delete-orphan")
+    memories = db.relationship("TreeMemory", back_populates="tree", cascade="all, delete-orphan")
     gifts = db.relationship("Gift", back_populates="tree", cascade="all, delete-orphan")
     notifications = db.relationship("Notification", back_populates="tree", cascade="all, delete-orphan")
     adopter_count = db.column_property(
@@ -145,6 +147,31 @@ class Message(db.Model):
     def to_dict(self):
         return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
                 "author_username": self.author.username, "content": self.content,
+                "created_at": self.created_at.isoformat() + "Z"}
+
+
+class TreeMemory(db.Model):
+    """Something a user told a tree in the chat that the neighbours could act
+    on, e.g. "job lost" or "passed exam". At most one per user: something new
+    replaces it. Written by tree_memory.py."""
+
+    __tablename__ = "tree_memories"
+    __table_args__ = (db.Index("ix_tree_memories_tree_created", "tree_id", "created_at"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, unique=True)
+    summary = db.Column(db.String(60), nullable=False)  # a few words, e.g. "job lost"
+    mood = db.Column(db.String(10), nullable=False)  # "positive" or "negative"
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    tree = db.relationship("Tree", back_populates="memories")
+    user = db.relationship("User", back_populates="tree_memories")
+
+    def to_dict(self):
+        return {"id": self.id, "tree_id": self.tree_id, "user_id": self.user_id,
+                "username": self.user.username, "summary": self.summary, "mood": self.mood,
                 "created_at": self.created_at.isoformat() + "Z"}
 
 

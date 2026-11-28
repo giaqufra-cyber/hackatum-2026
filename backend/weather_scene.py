@@ -1,20 +1,21 @@
 """Low-poly weather around a stylized tree (same faceted, flat-shaded look).
 
 `weather_nodes(d, kind, intensity, night, rng)` returns extra glTF nodes for
-stylize._to_glb: clouds made of faceted clumps (like the leaf clumps), a spiky
+scripts/stylize._to_glb: clouds made of faceted clumps (like the leaf clumps), a spiky
 sun or a moon with stars, falling rain drops or snow flakes, fog rings and
 lightning. Moving parts carry keyframes; all of them loop together in one
 animation of LOOP_S seconds (model-viewer plays it with `autoplay`).
 
-Sizes follow the tree: `d` is the dict from stylize._dimensions, so a small
+Sizes follow the tree: `d` is the dict from scripts/stylize._dimensions, so a small
 tree gets a small sky. Units are metres, Y is up.
 """
 
 import math
 
-from stylize import _clump, _octahedron
+from scripts.stylize import _clump, _octahedron
 
-KINDS = ("clear", "partly_cloudy", "cloudy", "fog", "drizzle", "rain", "snow", "thunder")
+# Same names as GET /weather's `kind` and the app's WeatherKind
+KINDS = ("clear", "partlyCloudy", "cloudy", "fog", "drizzle", "rain", "snow", "thunder")
 
 # Every moving part repeats a whole number of times within this loop
 LOOP_S = 48.0
@@ -30,7 +31,7 @@ COLORS = {
 # kind -> (clouds, storm clouds?, falling: None/"rain"/"snow", fall period s)
 SKY = {
     "clear": (0, False, None, None),
-    "partly_cloudy": (1, False, None, None),
+    "partlyCloudy": (1, False, None, None),
     "cloudy": (3, False, None, None),
     "fog": (2, False, None, None),
     "drizzle": (2, True, "rain", 1.6),
@@ -53,7 +54,7 @@ def weather_nodes(d, kind, intensity, night, rng):
     n_clouds, storm, falling, period = SKY[kind]
     nodes = []
 
-    if kind in ("clear", "partly_cloudy"):
+    if kind in ("clear", "partlyCloudy"):
         nodes.append(_moon(size, cloud_y, rng) if night else _sun(size, cloud_y))
     if n_clouds:
         nodes.append(_clouds(n_clouds, storm, size, cloud_y, rng))
