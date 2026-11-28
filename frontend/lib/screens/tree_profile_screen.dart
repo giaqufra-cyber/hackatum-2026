@@ -8,6 +8,7 @@ import '../widgets/more_menu.dart';
 import '../widgets/munich_map.dart';
 import '../widgets/tree_illustration.dart';
 import '../widgets/tree_model_view.dart';
+import '../widgets/tree_scene.dart';
 import 'give_flow_screen.dart';
 import 'take_flow_screen.dart';
 
@@ -90,12 +91,19 @@ class TreeProfileScreen extends StatelessWidget {
                     ),
                   ),
                   if (t.hasModel && t.backendId != null) ...[
-                    SizedBox(
-                      height: 320,
-                      child: TreeModelView(
-                        key: ValueKey('model-${t.backendId}'),
-                        backendId: t.backendId!,
-                        fallback: illustration,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                      child: SizedBox(
+                        height: 320,
+                        child: TreeScene(
+                          lat: t.lat,
+                          lon: t.lon,
+                          child: TreeModelView(
+                            key: ValueKey('model-${t.backendId}'),
+                            backendId: t.backendId!,
+                            fallback: illustration,
+                          ),
+                        ),
                       ),
                     ),
                     const Padding(
