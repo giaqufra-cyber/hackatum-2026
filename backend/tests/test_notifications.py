@@ -36,8 +36,8 @@ class NotificationTests(unittest.TestCase):
             db.session.get(User, self.ids[name]).adopted_tree_id = self.trees[tree]
             db.session.commit()
 
-    def message(self, name, tree=0):
-        return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello'}, headers=self.headers(name))
+    def message(self, name, tree=0, to='bob'):
+        return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello', 'recipient_id': self.ids[to]}, headers=self.headers(name))
 
     def notifications(self, name, query=''):
         return self.client.get('/notifications' + query, headers=self.headers(name))
@@ -53,8 +53,9 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(self.message('charlie').status_code, 403)
         self.join_quietly('visitor')
         self.assertEqual(self.message('visitor').status_code, 201)
-        for name in ('alice', 'bob'):
-            self.assertTrue(any(n['actor_username'] == 'visitor' and n['tree_code'] == 'tree-one' for n in self.notifications(name).json))
+        # Only the recipient (bob) hears about it.
+        self.assertTrue(any(n['actor_username'] == 'visitor' and n['tree_code'] == 'tree-one' for n in self.notifications('bob').json))
+        self.assertFalse(any(n['actor_username'] == 'visitor' for n in self.notifications('alice').json))
         self.assertEqual(self.notifications('visitor').json, [])
 
     def test_adoption_repeat_failure_and_rejoin(self):
@@ -71,7 +72,8 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(len(self.notifications('alice').json), 2)
 
     def test_read_endpoints_and_authorization(self):
-        self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor'); self.message('visitor')
+        self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor')
+        self.message('visitor', to='alice'); self.message('visitor', to='bob')
         rows = self.notifications('alice').json
         self.assertEqual(len(rows), 2)
         self.assertGreater(rows[0]['id'], rows[1]['id'])
@@ -98,7 +100,7 @@ class NotificationTests(unittest.TestCase):
             db.session.delete(db.session.get(User, self.ids['bob']))
             db.session.commit()
             self.assertEqual(Notification.query.count(), 0)
-        self.message('visitor')
+        self.message('visitor', to='alice')
         with app.app_context():
             db.session.delete(db.session.get(Tree, self.trees[0]))
             db.session.commit()

@@ -14,7 +14,8 @@ import tree_chat
 import tree_memory
 import weather
 from auth import current_user
-from db import PROFILE_PICTURES, Notification, Tree, User, create_tree, db, trees_within
+from db import (PROFILE_PICTURES, Notification, Tree, User, create_tree, db, trees_within,
+                upgrade_schema)
 from importer import import_csv, link_models
 from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, MODEL_MODES, base_season,
                              build_stylized_glb, resolve_mode)
@@ -56,6 +57,7 @@ def add_cors_headers(response):
 
 with app.app_context():
     db.create_all()
+    upgrade_schema()
 
 
 @app.route("/")

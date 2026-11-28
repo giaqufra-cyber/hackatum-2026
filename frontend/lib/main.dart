@@ -56,7 +56,7 @@ class RatschApp extends StatelessWidget {
       child: RatschScope(
         store: store,
         child: MaterialApp(
-          title: 'Ratsch-Baum',
+          title: 'Unterm Baum',
           debugShowCheckedModeBanner: false,
           theme: buildRatschTheme(),
           scrollBehavior: const _NoStretchScrollBehavior(),

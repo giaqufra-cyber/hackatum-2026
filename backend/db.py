@@ -39,11 +39,16 @@ class User(db.Model):
 
     trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
     adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
-    messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
+    messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan",
+                               foreign_keys="Message.author_id")
+    received_messages = db.relationship("Message", back_populates="recipient",
+                                        cascade="all, delete-orphan",
+                                        foreign_keys="Message.recipient_id")
     tree_memories = db.relationship("TreeMemory", back_populates="user", cascade="all, delete-orphan")
     # Deleting a user keeps their gifts and claims (author/claimer becomes NULL)
     gifts = db.relationship("Gift", back_populates="author")
     claims = db.relationship("Claim", back_populates="user")
+    note_reads = db.relationship("NoteRead", back_populates="user", cascade="all, delete-orphan")
 
     notifications = db.relationship("Notification", foreign_keys="Notification.user_id", back_populates="recipient", cascade="all, delete-orphan")
     acted_notifications = db.relationship("Notification", foreign_keys="Notification.actor_id", back_populates="actor", cascade="all, delete-orphan")
@@ -145,11 +150,18 @@ class Message(db.Model):
                         nullable=False, index=True)
     author_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
                           nullable=False, index=True)
+    # The fellow adopter the message hangs at the tree for: only the author
+    # and this user can see it. NULL only on messages from the old public
+    # wall, which nobody sees any more.
+    recipient_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     content = db.Column(db.String(280), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    # Once the recipient has read it, a message is deleted (messages.py).
 
     tree = db.relationship("Tree", back_populates="messages")
-    author = db.relationship("User", back_populates="messages")
+    author = db.relationship("User", back_populates="messages", foreign_keys=[author_id])
+    recipient = db.relationship("User", back_populates="received_messages",
+                                foreign_keys=[recipient_id])
 
     notifications = db.relationship("Notification", back_populates="message", cascade="all, delete-orphan")
 
@@ -157,6 +169,8 @@ class Message(db.Model):
         return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
                 "author_profile_picture_path": self.author.profile_picture_path,
                 "author_username": self.author.username, "content": self.content,
+                "recipient_id": self.recipient_id,
+                "recipient_username": self.recipient.username if self.recipient else None,
                 "created_at": self.created_at.isoformat() + "Z"}
 
 
@@ -206,19 +220,36 @@ class Gift(db.Model):
     care = db.Column(db.String(20))
     report = db.Column(db.String(20))
     has_photo = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # words: each person reads a note once. After reading it, it is gone from
+    # the tree for them (NoteRead), while everyone else still finds it until
+    # they read it too. Pinned notes stay for everyone.
+    pinned = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     tree = db.relationship("Tree", back_populates="gifts")
     author = db.relationship("User", back_populates="gifts")
     claim = db.relationship("Claim", back_populates="gift", uselist=False,
                             cascade="all, delete-orphan")
+    reads = db.relationship("NoteRead", back_populates="gift", cascade="all, delete-orphan")
+
+    def read_by(self, user):
+        return user is not None and any(r.user_id == user.id for r in self.reads)
+
+    def on_tree_for(self, user):
+        """False for a note [user] already read (unless pinned): gone from the tree for them."""
+        return self.tier != "words" or self.pinned or not self.read_by(user)
 
     def note_visible_to(self, user):
-        """A hanging item's note is sealed: only its giver and whoever takes it read it."""
-        if self.tier != "thing" or user is None:
-            return self.tier != "thing"
-        return self.author_id == user.id or (self.claim is not None and self.claim.user_id == user.id)
+        """Notes are sealed until read. A hanging item's note: only its giver and
+        whoever takes it read it. A words note: everyone once it is pinned;
+        otherwise each person opens it with POST /gifts/<id>/read."""
+        if self.tier == "thing":
+            return user is not None and (self.author_id == user.id or (
+                self.claim is not None and self.claim.user_id == user.id))
+        if self.tier == "words":
+            return self.pinned
+        return True
 
-    def to_dict(self, viewer=None, include_claim=True):
+    def to_dict(self, viewer=None, include_claim=True, reveal=False):
         visible_author = None if self.anonymous else self.author
         data = {
             "id": self.id, "tree_id": self.tree_id, "tier": self.tier,
@@ -226,7 +257,9 @@ class Gift(db.Model):
             "author_profile_picture_path": visible_author.profile_picture_path if visible_author else None,
             "anonymous": self.anonymous,
             "mine": viewer is not None and self.author_id == viewer.id,
-            "note": self.note if self.note_visible_to(viewer) else None,
+            "note": self.note if reveal or self.note_visible_to(viewer) else None,
+            "pinned": self.pinned,
+            "read": self.tier == "words" and self.read_by(viewer),
             "item": self.item, "shop_id": self.shop_id, "price_cents": self.price_cents,
             "care": self.care, "report": self.report, "has_photo": self.has_photo,
             "created_at": self.created_at.isoformat() + "Z",
@@ -234,6 +267,22 @@ class Gift(db.Model):
         if include_claim:
             data["claim"] = self.claim.to_dict(viewer, include_gift=False) if self.claim else None
         return data
+
+
+class NoteRead(db.Model):
+    """Someone read a note (words gift): it is gone from the tree for them."""
+    __tablename__ = "note_reads"
+    __table_args__ = (db.UniqueConstraint("gift_id", "user_id", name="uq_note_read"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    gift_id = db.Column(db.Integer, db.ForeignKey("gifts.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    read_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    gift = db.relationship("Gift", back_populates="reads")
+    user = db.relationship("User", back_populates="note_reads")
 
 
 class Claim(db.Model):
@@ -292,8 +341,8 @@ class Notification(db.Model):
     def to_dict(self):
         username = self.actor.username
         if self.type == "new_message":
-            title = "A little kindness for your tree"
-            body = f"{username} left a new message on your tree."
+            title = "A message is waiting at your tree"
+            body = f"{username} left a message for you at your tree."
         else:
             title = "Your tree community is growing"
             body = f"{username} joined your tree community."
@@ -302,6 +351,23 @@ class Notification(db.Model):
                 "tree_code": self.tree.tree_code, "message_id": self.message_id,
                 "title": title, "body": body, "is_read": self.is_read,
                 "created_at": self.created_at.isoformat() + "Z"}
+
+
+def upgrade_schema():
+    """Add columns that `db.create_all()` does not add to existing tables."""
+    added = {
+        "messages": {"recipient_id": "INTEGER REFERENCES users(id) ON DELETE CASCADE"},
+        "gifts": {"pinned": "BOOLEAN NOT NULL DEFAULT 0"},
+    }
+    inspector = db.inspect(db.engine)
+    with db.engine.begin() as connection:
+        for table, new_columns in added.items():
+            columns = {c["name"] for c in inspector.get_columns(table)}
+            for name, sql_type in new_columns.items():
+                if name not in columns:
+                    connection.execute(db.text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
+        connection.execute(db.text(
+            "CREATE INDEX IF NOT EXISTS ix_messages_recipient_id ON messages (recipient_id)"))
 
 
 def _finite(value):

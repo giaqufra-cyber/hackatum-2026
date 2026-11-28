@@ -254,7 +254,7 @@ class _Logo extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         const Text(
-          'Ratsch-Baum',
+          'Unterm Baum',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w800,

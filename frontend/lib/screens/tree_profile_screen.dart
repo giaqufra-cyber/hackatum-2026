@@ -68,7 +68,7 @@ class TreeProfileScreen extends StatelessWidget {
     MaterialPageRoute<void>(builder: (_) => TakeFlowScreen(treeId: treeId)),
   );
 
-  /// The tree's message wall: everyone reads, adopters write.
+  /// The tree's message wall: messages its adopters leave for each other.
   void _openWall(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (ctx) => Scaffold(
@@ -202,7 +202,7 @@ class TreeProfileScreen extends StatelessWidget {
                                     ),
                                     IconButton(
                                       tooltip: adopted
-                                          ? 'Leave a message for ${t.name}'
+                                          ? 'Messages at ${t.name}'
                                           : 'Message wall',
                                       onPressed: () => _openWall(context),
                                       icon: Badge.count(
@@ -565,60 +565,64 @@ class _HangingStripState extends State<_HangingStrip> {
         // Horizontally scrollable; mouse/trackpad drag enabled too, since the
         // app-wide scroll behaviour only drags with touch.
         ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(
-            dragDevices: PointerDeviceKind.values.toSet(),
-          ),
+          behavior: ScrollConfiguration.of(context)
+              .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
           child: Scrollbar(
             controller: _scroll,
             thumbVisibility: gifts.length > 1,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: SizedBox(
-          height: 52,
-          child: ListView.separated(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            itemCount: gifts.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, i) {
-              final g = gifts[i];
-              final isNote = g.item == null;
-              final shop = g.shopId == null ? null : store.shop(g.shopId!);
-              final color = g.tier.color;
-              return Semantics(
-                button: true,
-                excludeSemantics: true,
-                label: isNote
-                    ? 'Note from ${g.author}'
-                    : 'Hanging ${g.item!.label} from '
-                          '${shop?.name ?? 'a partner shop'}',
-                child: Material(
-                  color: color.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: onTap,
-                    child: Tooltip(
-                      message: isNote
+                height: 52,
+                child: ListView.separated(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  itemCount: gifts.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final g = gifts[i];
+                    final isNote = g.item == null;
+                    final shop = g.shopId == null
+                        ? null
+                        : store.shop(g.shopId!);
+                    final color = g.tier.color;
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: isNote
                           ? 'Note from ${g.author}'
-                          : '${g.item!.label} · ${shop?.name ?? 'Partner shop'}',
-                      child: Container(
-                        width: 52,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
+                          : 'Hanging ${g.item!.label} from '
+                                '${shop?.name ?? 'a partner shop'}',
+                      child: Material(
+                        color: color.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: color.withValues(alpha: 0.3),
+                          onTap: onTap,
+                          child: Tooltip(
+                            message: isNote
+                                ? 'Note from ${g.author}'
+                                : '${g.item!.label} · ${shop?.name ?? 'Partner shop'}',
+                            child: Container(
+                              width: 52,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: color.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Icon(
+                                g.item?.icon ?? g.tier.icon,
+                                color: color,
+                              ),
+                            ),
                           ),
                         ),
-                        child: Icon(g.item?.icon ?? g.tier.icon, color: color),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
               ),
             ),
           ),

@@ -36,6 +36,9 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   final _note = TextEditingController();
   bool _anonymous = false;
 
+  /// Notes: pinned ones stay after they were read.
+  bool _pinned = false;
+
   // Time
   _TimeMode _timeMode = _TimeMode.care;
   CareAction _care = CareAction.water;
@@ -107,6 +110,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
         care: isCare ? _care : null,
         report: _tier == GiftTier.time && !isCare ? _report : null,
         hasPhoto: isCare && _photo,
+        pinned: _tier == GiftTier.words && _pinned,
       );
     } on ApiException catch (e) {
       if (mounted) {
@@ -223,6 +227,22 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
     GiftTier.words => [
       _heading(GiftTier.words, 'A few words for the next visitor'),
       _noteField('Dear neighbour …', required: true),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _pinned,
+        onChanged: (v) => setState(() => _pinned = v),
+        secondary: Icon(
+          _pinned ? Icons.push_pin : Icons.push_pin_outlined,
+          color: RatschColors.forest,
+        ),
+        title: const Text('Pin to the tree', style: TextStyle(fontSize: 13.5)),
+        subtitle: Text(
+          _pinned
+              ? 'Stays on the tree for everyone to read.'
+              : 'Everyone reads it once, then it is gone for them.',
+          style: const TextStyle(fontSize: 12),
+        ),
+      ),
       _anonymousSwitch(),
     ],
     GiftTier.time => [
@@ -505,7 +525,10 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
             _gift!.isReport
                 ? 'Thanks for reporting. Neighbours and the city can see it.'
                 : 'Neighbours can confirm your photo for a bonus ornament.',
-          GiftTier.words => 'The next visitor will read your note.',
+          GiftTier.words =>
+            _gift!.pinned
+                ? 'Your note is pinned: everyone who comes by can read it.'
+                : 'Your neighbours will each read your note once.',
         },
         textAlign: TextAlign.center,
         style: const TextStyle(color: RatschColors.muted),

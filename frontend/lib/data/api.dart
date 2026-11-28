@@ -153,11 +153,21 @@ class ApiClient {
     return json.cast<Map<String, dynamic>>();
   }
 
-  /// `POST /trees/<id>/messages` → the new message. Only adopters of the tree
-  /// may write (403 otherwise); [content] is 1–280 characters.
-  Future<Map<String, dynamic>> postTreeMessage(int id, String content) async =>
-      await _send('POST', '/trees/$id/messages', body: {'content': content})
-          as Map<String, dynamic>;
+  /// `POST /trees/<id>/messages` → the new message, left at the tree for
+  /// [recipientId] (another adopter). Only adopters of the tree may write
+  /// (403 otherwise); [content] is 1–280 characters.
+  Future<Map<String, dynamic>> postTreeMessage(
+    int id,
+    String content, {
+    required int recipientId,
+  }) async => await _send(
+    'POST',
+    '/trees/$id/messages',
+    body: {'content': content, 'recipient_id': recipientId},
+  ) as Map<String, dynamic>;
+
+  /// `POST /messages/<id>/read` (recipient only): the message is deleted.
+  Future<void> readMessage(int id) => _send('POST', '/messages/$id/read');
 
   /// `DELETE /messages/<id>` (own messages, or any as admin).
   Future<void> deleteMessage(int id) => _send('DELETE', '/messages/$id');
@@ -182,6 +192,16 @@ class ApiClient {
   /// `POST /gifts/<id>/claim` → the claim with its `code`, `expires_at` and
   /// the `gift` (including the note). 409 if someone was faster, 429 if you
   /// already took a gift this week.
+  /// `POST /gifts/<id>/read` → the note with its text. Unless it is pinned
+  /// or yours, reading it takes it off the tree.
+  Future<Map<String, dynamic>> readNote(int giftId) async =>
+      await _send('POST', '/gifts/$giftId/read') as Map<String, dynamic>;
+
+  /// `PUT /gifts/<id>/pin` (the note's author) → the note.
+  Future<Map<String, dynamic>> pinNote(int giftId, bool pinned) async =>
+      await _send('PUT', '/gifts/$giftId/pin', body: {'pinned': pinned})
+          as Map<String, dynamic>;
+
   Future<Map<String, dynamic>> claimGift(int giftId) async =>
       await _send('POST', '/gifts/$giftId/claim') as Map<String, dynamic>;
 

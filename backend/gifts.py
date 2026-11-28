@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from auth import current_user
-from db import Claim, Gift, Message, Tree, db
+from db import Claim, Gift, Message, NoteRead, Tree, db
 
 bp = Blueprint("gifts", __name__)
 
@@ -49,7 +49,8 @@ def _new_code():
 
 
 def _gift_query():
-    return Gift.query.options(joinedload(Gift.author), joinedload(Gift.claim))
+    return Gift.query.options(joinedload(Gift.author), joinedload(Gift.claim),
+                              joinedload(Gift.reads))
 
 
 @bp.post("/trees/<int:tree_id>/gifts")
@@ -91,7 +92,14 @@ def create_gift(tree_id):
                 abort(400, f"report must be one of: {', '.join(REPORT_TYPES)}")
             fields = {"report": report}
 
-    gift = Gift(tree=tree, author=current_user(), tier=tier, note=note,
+    # A pinned note stays on the tree after it was read
+    pinned = data.get("pinned", False)
+    if not isinstance(pinned, bool):
+        abort(400, "pinned must be true or false")
+    if pinned and tier != "words":
+        abort(400, "Only notes (words gifts) can be pinned")
+
+    gift = Gift(tree=tree, author=current_user(), tier=tier, note=note, pinned=pinned,
                 anonymous=bool(data.get("anonymous")), **fields)
     db.session.add(gift)
     db.session.commit()
@@ -104,7 +112,47 @@ def list_gifts(tree_id):
     gifts = (_gift_query().filter_by(tree_id=tree_id)
              .order_by(Gift.created_at.desc(), Gift.id.desc()).all())
     viewer = current_user()
-    return [g.to_dict(viewer) for g in gifts]
+    # Notes you already read (unless pinned) are gone from the tree for you
+    return [g.to_dict(viewer) for g in gifts if g.on_tree_for(viewer)]
+
+
+def _note_or_404(gift_id):
+    gift = db.session.get(Gift, gift_id) or abort(404)
+    if gift.tier != "words":
+        abort(404, "No such note")
+    return gift
+
+
+@bp.post("/gifts/<int:gift_id>/read")
+def read_note(gift_id):
+    """Opens a note and returns it with its text. Afterwards it is gone from
+    the tree for you (also for its author), unless it is pinned; everyone
+    else still finds it until they read it themselves."""
+    gift = _note_or_404(gift_id)
+    user = current_user()
+    if not gift.on_tree_for(user):
+        abort(404, "You already read this note")
+    if not gift.read_by(user):
+        db.session.add(NoteRead(gift=gift, user=user, read_at=_now()))
+        db.session.commit()
+    return gift.to_dict(user, reveal=True)
+
+
+@bp.put("/gifts/<int:gift_id>/pin")
+def pin_note(gift_id):
+    """The author pins (`{"pinned": true}`) or unpins their note. Unpinned,
+    it is gone for everyone who already read it."""
+    gift = _note_or_404(gift_id)
+    user = current_user()
+    if gift.author_id != user.id and not user.is_admin:
+        abort(403, "Only the author can pin a note")
+    data = request.get_json(silent=True)
+    pinned = data.get("pinned") if isinstance(data, dict) else None
+    if not isinstance(pinned, bool):
+        abort(400, "JSON body with 'pinned': true or false is required")
+    gift.pinned = pinned
+    db.session.commit()
+    return gift.to_dict(user)
 
 
 @bp.get("/me/gifts")

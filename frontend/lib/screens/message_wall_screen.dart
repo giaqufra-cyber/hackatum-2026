@@ -9,9 +9,10 @@ import '../widgets/common.dart';
 import '../widgets/community.dart';
 import '../widgets/more_menu.dart';
 
-/// "Message Wall": a tree's guestbook. Everyone can read it; only people who
-/// adopted the tree can write on it. Backend trees keep their wall on the
-/// server (`/trees/<id>/messages`).
+/// "Message Wall": messages that hang at a tree, each left by one of its
+/// adopters for another. Only the two of them see it. A message waits sealed
+/// until its recipient opens it; after reading it is gone
+/// (`/trees/<id>/messages`).
 class MessageWallScreen extends StatefulWidget {
   const MessageWallScreen({super.key, required this.treeId, this.onBack});
 
@@ -25,7 +26,7 @@ class MessageWallScreen extends StatefulWidget {
 class _MessageWallScreenState extends State<MessageWallScreen> {
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
-  bool _anonymous = false;
+  TreeMember? _recipient;
   bool _sending = false;
   bool _loading = false;
   String? _loadError;
@@ -36,9 +37,18 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void dispose() {
+    _composer.dispose();
+    _composerFocus.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final store = RatschScope.read(context);
-    if (!store.hasRemoteWall(store.tree(widget.treeId))) return;
+    final t = store.tree(widget.treeId);
+    if (!store.hasRemoteWall(t)) return;
+    store.refreshCommunity(t);
     setState(() {
       _loading = true;
       _loadError = null;
@@ -51,19 +61,80 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  @override
-  void dispose() {
-    _composer.dispose();
-    _composerFocus.dispose();
-    super.dispose();
+  /// The tree's other adopters (null while loading).
+  List<TreeMember>? _members(RatschStore store, ApiUser? user) {
+    final community = store.communityOf(
+      store.tree(widget.treeId),
+      myUsername: user?.username,
+    );
+    return community == null
+        ? null
+        : [
+            for (final m in community)
+              if (m.userId != null && m.userId != user?.id) m,
+          ];
   }
 
-  Future<void> _send(RatschStore store) async {
+  Future<void> _pickRecipient(List<TreeMember>? members) async {
+    final picked = await showModalBottomSheet<TreeMember>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Who is this message for?',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
+            if (members == null)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (members.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'No one else adopted this tree yet.',
+                  style: TextStyle(color: RatschColors.muted),
+                ),
+              ),
+            for (final m in members ?? const <TreeMember>[])
+              ListTile(
+                leading: Avatar(
+                  m.name,
+                  size: 34,
+                  profilePicturePath: m.profilePicturePath,
+                ),
+                title: Text(m.name),
+                selected: _recipient?.userId == m.userId,
+                onTap: () => Navigator.pop(ctx, m),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) setState(() => _recipient = picked);
+  }
+
+  Future<void> _send(RatschStore store, List<TreeMember>? members) async {
     final text = _composer.text.trim();
     if (text.isEmpty || _sending) return;
+    if (_recipient == null) {
+      await _pickRecipient(members);
+      if (_recipient == null) return;
+    }
     setState(() => _sending = true);
     try {
-      await store.postToWall(widget.treeId, text, anonymous: _anonymous);
+      await store.postToWall(
+        widget.treeId,
+        text,
+        recipientId: _recipient!.userId!,
+      );
       _composer.clear();
       _composerFocus.unfocus();
     } on ApiException catch (e) {
@@ -72,6 +143,21 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       if (mounted) showToast(context, e.message);
     }
     if (mounted) setState(() => _sending = false);
+  }
+
+  /// Opens a sealed message for you. Once you close it, it is gone.
+  Future<void> _open(RatschStore store, WallPost post) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _OpenedMessage(post: post, now: store.now),
+    );
+    try {
+      await store.readWallPost(post);
+      if (mounted) showToast(context, 'The message has let go of the tree.');
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
   }
 
   Future<void> _delete(RatschStore store, WallPost post) async {
@@ -103,6 +189,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final t = store.tree(widget.treeId);
+    final user = AuthScope.of(context).user;
+    final members = _members(store, user);
     final posts = store.wallFor(t.id);
     // New messages (from the nearby-wall check or a refresh) are seen now.
     if (store.newWallCount(t.id) > 0) {
@@ -111,12 +199,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       });
     }
     final canPost = store.canPostOnWall(t);
-    final remoteWall = store.hasRemoteWall(t);
-    final user = AuthScope.of(context).user;
-    bool canDelete(WallPost p) =>
-        p.backendId != null &&
-        user != null &&
-        (p.authorId == user.id || user.isAdmin);
+    bool forMe(WallPost p) => user != null && p.recipientId == user.id;
+    final waiting = posts.where(forMe).length;
 
     return ColoredBox(
       color: const Color(0xFFEFF3E6),
@@ -124,7 +208,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
         children: [
           _WallHeader(
             tree: t,
-            postCount: posts.length,
+            waiting: waiting,
+            sent: posts.length - waiting,
             members: t.communitySize,
             onBack: widget.onBack,
           ),
@@ -135,30 +220,30 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                 children: [
-                  _SeedQuestion(
-                    treeName: t.name,
-                    onAnswer: canPost
-                        ? () {
-                            _composer.text = 'Dear ${t.name}, ';
-                            _composerFocus.requestFocus();
-                          }
-                        : null,
-                  ),
-                  const SizedBox(height: 10),
-                  if (canPost)
+                  if (!store.hasRemoteWall(t))
+                    const _Notice(
+                      icon: Icons.login,
+                      text:
+                          'Log in to leave messages for the other people '
+                          'who adopted this tree.',
+                    )
+                  else if (canPost)
                     _Composer(
                       controller: _composer,
                       focusNode: _composerFocus,
-                      anonymous: _anonymous,
-                      // Backend messages always carry the author's name.
-                      onToggleAnonymous: remoteWall
-                          ? null
-                          : () => setState(() => _anonymous = !_anonymous),
+                      recipient: _recipient,
+                      onPickRecipient: () => _pickRecipient(members),
                       sending: _sending,
-                      onSend: () => _send(store),
+                      onSend: () => _send(store, members),
                     )
                   else
-                    _LockedComposer(treeName: t.name),
+                    _Notice(
+                      icon: Icons.lock_outline,
+                      text:
+                          'Only people who adopted ${t.name} can leave '
+                          'messages here. Tap the heart on its profile to '
+                          'adopt it.',
+                    ),
                   const SizedBox(height: 14),
                   if (_loading && posts.isEmpty)
                     const Padding(
@@ -182,26 +267,33 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                         ],
                       ),
                     )
-                  else if (posts.isEmpty)
+                  else if (posts.isEmpty && store.hasRemoteWall(t))
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
-                          'No stories yet. Be the first!',
+                          'No messages hanging here for you.',
                           style: TextStyle(color: RatschColors.muted),
                         ),
                       ),
                     ),
                   for (final p in posts) ...[
-                    _PostCard(
-                      post: p,
-                      now: store.now,
-                      // Likes only exist on the mock walls so far.
-                      onLike: p.backendId == null
-                          ? () => store.toggleLike(p)
-                          : null,
-                      onDelete: canDelete(p) ? () => _delete(store, p) : null,
-                    ),
+                    if (forMe(p))
+                      _SealedCard(
+                        post: p,
+                        now: store.now,
+                        onOpen: () => _open(store, p),
+                      )
+                    else
+                      _MessageCard(
+                        post: p,
+                        now: store.now,
+                        onDelete:
+                            user != null &&
+                                (p.authorId == user.id || user.isAdmin)
+                            ? () => _delete(store, p)
+                            : null,
+                      ),
                     const SizedBox(height: 10),
                   ],
                   Container(
@@ -211,14 +303,11 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: RatschColors.line),
                     ),
-                    child: Text(
-                      'The stories stay rooted. Only people who adopted '
-                      '${t.name} can write on its wall.',
+                    child: const Text(
+                      'Messages hang here for one person and let go of the '
+                      'tree once they are read.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: RatschColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 11, color: RatschColors.muted),
                     ),
                   ),
                 ],
@@ -234,12 +323,14 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
 class _WallHeader extends StatelessWidget {
   const _WallHeader({
     required this.tree,
-    required this.postCount,
+    required this.waiting,
+    required this.sent,
     required this.members,
     this.onBack,
   });
   final RatschTree tree;
-  final int postCount;
+  final int waiting;
+  final int sent;
   final int members;
   final VoidCallback? onBack;
 
@@ -317,7 +408,7 @@ class _WallHeader extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '$postCount ${postCount == 1 ? 'story' : 'stories'} · '
+                          '$waiting waiting for you · $sent sent · '
                           '${tree.place ?? tree.district}',
                           style: const TextStyle(
                             color: Colors.white70,
@@ -337,88 +428,20 @@ class _WallHeader extends StatelessWidget {
   }
 }
 
-class _SeedQuestion extends StatelessWidget {
-  const _SeedQuestion({required this.treeName, this.onAnswer});
-  final String treeName;
-  final VoidCallback? onAnswer;
-
-  @override
-  Widget build(BuildContext context) {
-    return Panel(
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: const BoxDecoration(
-              color: Color(0xFFFBE3D6),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.spa_outlined,
-              size: 17,
-              color: Color(0xFFC0623A),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  "Today's seed question",
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'What would you tell $treeName after a long day?',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: RatschColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (onAnswer != null) ...[
-            const SizedBox(width: 8),
-            SizedBox(
-              height: 32,
-              child: FilledButton(
-                onPressed: onAnswer,
-                style: FilledButton.styleFrom(
-                  backgroundColor: RatschColors.forest,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                child: const Text('Answer'),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
     required this.focusNode,
-    required this.anonymous,
-    required this.onToggleAnonymous,
+    required this.recipient,
+    required this.onPickRecipient,
     required this.onSend,
     this.sending = false,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final bool anonymous;
-
-  /// Null hides the "Anonymous" chip.
-  final VoidCallback? onToggleAnonymous;
+  final TreeMember? recipient;
+  final VoidCallback onPickRecipient;
   final VoidCallback onSend;
   final bool sending;
 
@@ -431,15 +454,13 @@ class _Composer extends StatelessWidget {
           Row(
             children: [
               Avatar(
-                anonymous ? 'Anonymous' : 'You',
+                'You',
                 size: 30,
-                profilePicturePath: anonymous
-                    ? null
-                    : context
-                          .dependOnInheritedWidgetOfExactType<AuthScope>()
-                          ?.notifier
-                          ?.user
-                          ?.profilePicturePath,
+                profilePicturePath: context
+                    .dependOnInheritedWidgetOfExactType<AuthScope>()
+                    ?.notifier
+                    ?.user
+                    ?.profilePicturePath,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -454,7 +475,9 @@ class _Composer extends StatelessWidget {
                   onSubmitted: (_) => onSend(),
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: 'Write on the wall…',
+                    hintText: recipient == null
+                        ? 'Leave a message at the tree…'
+                        : 'A message for ${recipient!.name}…',
                     hintStyle: const TextStyle(
                       fontSize: 13,
                       color: RatschColors.muted,
@@ -476,7 +499,7 @@ class _Composer extends StatelessWidget {
               const SizedBox(width: 6),
               IconButton.filled(
                 onPressed: sending ? null : onSend,
-                tooltip: 'Post',
+                tooltip: 'Hang it at the tree',
                 icon: sending
                     ? const SizedBox.square(
                         dimension: 16,
@@ -493,33 +516,21 @@ class _Composer extends StatelessWidget {
               ),
             ],
           ),
-          if (onToggleAnonymous != null) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilterChip(
-                avatar: Icon(
-                  Icons.visibility_off_outlined,
-                  size: 14,
-                  color: anonymous ? Colors.white : RatschColors.forest,
-                ),
-                label: const Text('Anonymous'),
-                selected: anonymous,
-                showCheckmark: false,
-                onSelected: (_) => onToggleAnonymous!(),
-                backgroundColor: RatschColors.mint,
-                selectedColor: RatschColors.forest,
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-                labelStyle: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: anonymous ? Colors.white : RatschColors.forest,
-                ),
-                visualDensity: VisualDensity.compact,
-              ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _ComposerChip(
+              icon: recipient == null
+                  ? Icons.person_add_alt
+                  : Icons.person_outline,
+              label: recipient == null
+                  ? 'Choose recipient'
+                  : 'For ${recipient!.name}',
+              selected: recipient != null,
+              trailing: Icons.arrow_drop_down,
+              onTap: onPickRecipient,
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -534,9 +545,50 @@ class _Composer extends StatelessWidget {
   }) => null;
 }
 
-class _LockedComposer extends StatelessWidget {
-  const _LockedComposer({required this.treeName});
-  final String treeName;
+class _ComposerChip extends StatelessWidget {
+  const _ComposerChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.trailing,
+  });
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? Colors.white : RatschColors.forest;
+    return ActionChip(
+      onPressed: onTap,
+      avatar: Icon(icon, size: 14, color: fg),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          if (trailing != null) Icon(trailing, size: 16, color: fg),
+        ],
+      ),
+      backgroundColor: selected ? RatschColors.forest : RatschColors.mint,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      labelStyle: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: fg,
+      ),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -548,48 +600,155 @@ class _LockedComposer extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.lock_outline, size: 20, color: RatschColors.forest),
+          Icon(icon, size: 20, color: RatschColors.forest),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Only people who adopted $treeName can write here. '
-              'Tap the heart on its profile to adopt it.',
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
         ],
       ),
     );
   }
 }
 
-class _PostCard extends StatelessWidget {
-  const _PostCard({
+/// A message waiting for you, still sealed: tap to read it.
+class _SealedCard extends StatelessWidget {
+  const _SealedCard({
     required this.post,
     required this.now,
-    this.onLike,
-    this.onDelete,
+    required this.onOpen,
   });
   final WallPost post;
   final DateTime now;
+  final VoidCallback onOpen;
 
-  /// Null hides the like button.
-  final VoidCallback? onLike;
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: RatschColors.forest,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Avatar(
+                post.author,
+                size: 34,
+                profilePicturePath: post.authorProfilePicturePath,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${post.author} left you a message',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${timeAgo(post.createdAt, now)} · '
+                      'tap to read, then it lets go',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.mail_outline, color: RatschColors.gold),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-  /// Null hides the delete button (not your message).
+/// The opened message; closing it lets it go.
+class _OpenedMessage extends StatelessWidget {
+  const _OpenedMessage({required this.post, required this.now});
+  final WallPost post;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          Avatar(
+            post.author,
+            size: 30,
+            profilePicturePath: post.authorProfilePicturePath,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  post.author,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  timeAgo(post.createdAt, now),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: RatschColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(post.text, style: const TextStyle(fontSize: 15, height: 1.4)),
+          const SizedBox(height: 14),
+          const Text(
+            'Once you close it, it lets go of the tree.',
+            style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+          ),
+        ],
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+/// A message you left, waiting to be read.
+class _MessageCard extends StatelessWidget {
+  const _MessageCard({required this.post, required this.now, this.onDelete});
+  final WallPost post;
+  final DateTime now;
+
+  /// Null hides the delete button.
   final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final pinned = post.pinned;
-    final fg = pinned ? Colors.white : RatschColors.ink;
-    final sub = pinned ? Colors.white70 : RatschColors.muted;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: pinned ? RatschColors.forest : Colors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: pinned ? null : Border.all(color: RatschColors.line),
+        border: Border.all(color: RatschColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,67 +766,46 @@ class _PostCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      post.author,
-                      style: TextStyle(
+                      'For ${post.recipient ?? 'a neighbour'} · '
+                      'waiting to be read',
+                      style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: fg,
+                        color: RatschColors.ink,
                       ),
                     ),
                     Text(
-                      pinned
-                          ? 'Pinned · house rules'
-                          : timeAgo(post.createdAt, now),
-                      style: TextStyle(fontSize: 11, color: sub),
+                      timeAgo(post.createdAt, now),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: RatschColors.muted,
+                      ),
                     ),
                   ],
                 ),
               ),
-              if (pinned)
-                const Icon(Icons.push_pin, size: 16, color: RatschColors.gold),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,
                   tooltip: 'Delete',
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.delete_outline, size: 18, color: sub),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: RatschColors.muted,
+                  ),
                 ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
             post.text,
-            style: TextStyle(fontSize: 13.5, height: 1.4, color: fg),
-          ),
-          if (onLike != null) ...[
-            const SizedBox(height: 6),
-            InkWell(
-              onTap: onLike,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      post.likedByMe ? Icons.favorite : Icons.favorite_border,
-                      size: 16,
-                      color: post.likedByMe ? const Color(0xFFC0504D) : sub,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${post.likes}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: sub,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            style: const TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: RatschColors.ink,
             ),
-          ],
+          ),
         ],
       ),
     );
