@@ -30,6 +30,12 @@ class NotificationTests(unittest.TestCase):
     def adopt(self, name, tree=0):
         return self.client.post(f'/trees/{self.trees[tree]}/adopt', headers=self.headers(name))
 
+    def join_quietly(self, name, tree=0):
+        """Makes `name` an adopter without an adoption notification."""
+        with app.app_context():
+            db.session.get(User, self.ids[name]).adopted_tree_id = self.trees[tree]
+            db.session.commit()
+
     def message(self, name, tree=0):
         return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello'}, headers=self.headers(name))
 
@@ -43,7 +49,10 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(len([n for n in self.notifications('bob').json if n['type'] == 'new_message']), 1)
         self.assertFalse(any(n['type'] == 'new_message' for n in self.notifications('alice').json))
         self.assertEqual(self.notifications('charlie').json, [])
-        self.message('visitor')
+        self.assertEqual(self.message('visitor').status_code, 403)
+        self.assertEqual(self.message('charlie').status_code, 403)
+        self.join_quietly('visitor')
+        self.assertEqual(self.message('visitor').status_code, 201)
         for name in ('alice', 'bob'):
             self.assertTrue(any(n['actor_username'] == 'visitor' and n['tree_code'] == 'tree-one' for n in self.notifications(name).json))
         self.assertEqual(self.notifications('visitor').json, [])
@@ -62,7 +71,7 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(len(self.notifications('alice').json), 2)
 
     def test_read_endpoints_and_authorization(self):
-        self.adopt('alice'); self.adopt('bob'); self.message('visitor')
+        self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor'); self.message('visitor')
         rows = self.notifications('alice').json
         self.assertEqual(len(rows), 2)
         self.assertGreater(rows[0]['id'], rows[1]['id'])
@@ -81,7 +90,7 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(getattr(self.client, method)(path).status_code, 401)
 
     def test_cleanup_message_user_and_tree(self):
-        self.adopt('alice'); self.adopt('bob')
+        self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor')
         message = self.message('visitor').json
         self.assertEqual(self.client.delete(f"/messages/{message['id']}", headers=self.headers('visitor')).status_code, 204)
         with app.app_context():

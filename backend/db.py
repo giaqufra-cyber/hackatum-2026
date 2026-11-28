@@ -39,6 +39,9 @@ class User(db.Model):
     trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
     adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
     messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
+    # Deleting a user keeps their gifts and claims (author/claimer becomes NULL)
+    gifts = db.relationship("Gift", back_populates="author")
+    claims = db.relationship("Claim", back_populates="user")
 
     notifications = db.relationship("Notification", foreign_keys="Notification.user_id", back_populates="recipient", cascade="all, delete-orphan")
     acted_notifications = db.relationship("Notification", foreign_keys="Notification.actor_id", back_populates="actor", cascade="all, delete-orphan")
@@ -95,6 +98,7 @@ class Tree(db.Model):
     adopters = db.relationship("User", back_populates="adopted_tree",
                                foreign_keys="User.adopted_tree_id")
     messages = db.relationship("Message", back_populates="tree", cascade="all, delete-orphan")
+    gifts = db.relationship("Gift", back_populates="tree", cascade="all, delete-orphan")
     notifications = db.relationship("Notification", back_populates="tree", cascade="all, delete-orphan")
     adopter_count = db.column_property(
         db.select(db.func.count(User.id)).where(User.adopted_tree_id == id)
@@ -142,6 +146,85 @@ class Message(db.Model):
         return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
                 "author_username": self.author.username, "content": self.content,
                 "created_at": self.created_at.isoformat() + "Z"}
+
+
+class Gift(db.Model):
+    """Something given to a tree: a note (words), a care action or report
+    (time), or a prepaid item from a partner shop hung on the tree (thing)."""
+    __tablename__ = "gifts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    author_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    anonymous = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    tier = db.Column(db.String(10), nullable=False)  # words | time | thing
+    note = db.Column(db.String(200), nullable=False, default="")
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    # thing: the prepaid item and where it is picked up (shop ids come from the app's catalogue)
+    item = db.Column(db.String(20))
+    shop_id = db.Column(db.String(40), index=True)
+    price_cents = db.Column(db.Integer)
+    # time: either a care action (with an in-app photo) or a report
+    care = db.Column(db.String(20))
+    report = db.Column(db.String(20))
+    has_photo = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+
+    tree = db.relationship("Tree", back_populates="gifts")
+    author = db.relationship("User", back_populates="gifts")
+    claim = db.relationship("Claim", back_populates="gift", uselist=False,
+                            cascade="all, delete-orphan")
+
+    def note_visible_to(self, user):
+        """A hanging item's note is sealed: only its giver and whoever takes it read it."""
+        if self.tier != "thing" or user is None:
+            return self.tier != "thing"
+        return self.author_id == user.id or (self.claim is not None and self.claim.user_id == user.id)
+
+    def to_dict(self, viewer=None, include_claim=True):
+        data = {
+            "id": self.id, "tree_id": self.tree_id, "tier": self.tier,
+            "author_username": None if self.anonymous or self.author is None else self.author.username,
+            "anonymous": self.anonymous,
+            "mine": viewer is not None and self.author_id == viewer.id,
+            "note": self.note if self.note_visible_to(viewer) else None,
+            "item": self.item, "shop_id": self.shop_id, "price_cents": self.price_cents,
+            "care": self.care, "report": self.report, "has_photo": self.has_photo,
+            "created_at": self.created_at.isoformat() + "Z",
+        }
+        if include_claim:
+            data["claim"] = self.claim.to_dict(viewer, include_gift=False) if self.claim else None
+        return data
+
+
+class Claim(db.Model):
+    """Someone took a hanging thing gift: a short-lived code to show at the shop."""
+    __tablename__ = "claims"
+
+    id = db.Column(db.Integer, primary_key=True)
+    gift_id = db.Column(db.Integer, db.ForeignKey("gifts.id", ondelete="CASCADE"),
+                        nullable=False, unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    code = db.Column(db.String(20), nullable=False, unique=True)  # RB-XXX-XXX
+    created_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    redeemed_at = db.Column(db.DateTime)
+
+    gift = db.relationship("Gift", back_populates="claim")
+    user = db.relationship("User", back_populates="claims")
+
+    def to_dict(self, viewer=None, include_gift=True):
+        # The code is only shown to whoever took the gift; others see the state.
+        mine = viewer is not None and self.user_id == viewer.id
+        data = {
+            "code": self.code if mine else None, "mine": mine,
+            "created_at": self.created_at.isoformat() + "Z",
+            "expires_at": self.expires_at.isoformat() + "Z",
+            "redeemed_at": self.redeemed_at.isoformat() + "Z" if self.redeemed_at else None,
+        }
+        if include_gift:
+            data["gift"] = self.gift.to_dict(viewer, include_claim=False)
+        return data
 
 
 class Notification(db.Model):

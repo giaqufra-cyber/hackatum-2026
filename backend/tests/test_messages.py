@@ -24,9 +24,14 @@ class MessageTests(unittest.TestCase):
         self.bob = User(username="bob", password_hash="unused")
         self.admin = User(username="admin", password_hash="unused", is_admin=True)
         self.tree = Tree(tree_code="original-code")
-        db.session.add_all([self.alice, self.bob, self.admin, self.tree])
+        self.other_tree = Tree(tree_code="other-code")
+        # Only adopters may write on a tree: alice and bob adopted it.
+        self.alice.adopted_tree = self.tree
+        self.bob.adopted_tree = self.tree
+        db.session.add_all([self.alice, self.bob, self.admin, self.tree, self.other_tree])
         db.session.commit()
         self.tree_id = self.tree.id
+        self.other_tree_id = self.other_tree.id
         self.alice_id = self.alice.id
         self.bob_id = self.bob.id
         self.admin_id = self.admin.id
@@ -45,7 +50,7 @@ class MessageTests(unittest.TestCase):
         return self.client.post(f"/trees/{tree_id or self.tree_id}/messages",
                                 json={"content": content, **extra}, headers=self.headers(user))
 
-    def test_create_and_list_by_multiple_users_without_adoption(self):
+    def test_create_and_list_by_multiple_adopters(self):
         first = self.create("  Hello!  ", author_id=self.bob_id)
         second = self.create("Welcome", user="bob")
         self.assertEqual(first.status_code, 201)
@@ -54,11 +59,34 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(first.json["author_id"], self.alice_id)
         self.assertEqual(first.json["author_username"], "alice")
         self.assertTrue(first.json["created_at"].endswith("Z"))
-        with app.app_context():
-            self.assertIsNone(db.session.get(User, self.alice_id).adopted_tree_id)
         result = self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers())
         self.assertEqual([m["id"] for m in result.json], [second.json["id"], first.json["id"]])
         self.assertEqual([m["author_username"] for m in result.json], ["bob", "alice"])
+
+    def test_list_only_newer_messages(self):
+        first = self.create("One").json["id"]
+        second = self.create("Two", user="bob").json["id"]
+        third = self.create("Three").json["id"]
+        url = f"/trees/{self.tree_id}/messages"
+        newer = self.client.get(url, query_string={"after_id": first}, headers=self.headers())
+        self.assertEqual([m["id"] for m in newer.json], [third, second])
+        none = self.client.get(url, query_string={"after_id": third}, headers=self.headers())
+        self.assertEqual(none.json, [])
+        bad = self.client.get(url, query_string={"after_id": "x"}, headers=self.headers())
+        self.assertEqual(bad.status_code, 400)
+
+    def test_only_adopters_can_write(self):
+        response = self.create(user="admin")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("adopted", response.get_data(as_text=True))
+        self.assertEqual(self.create(tree_id=self.other_tree_id).status_code, 403)
+        with app.app_context():
+            self.assertEqual(Message.query.count(), 0)
+        # Everyone logged in can still read the wall.
+        self.create()
+        result = self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers("admin"))
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(result.json), 1)
 
     def test_empty_tree_and_invalid_input(self):
         self.assertEqual(self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers()).json, [])

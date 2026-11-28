@@ -7,6 +7,7 @@ from flask import Flask, Response, abort, request
 
 import admin
 import auth
+import gifts
 import messages
 import notifications
 import tree_chat
@@ -29,6 +30,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # admin panel session cookie
 app.config["MODELS_DIR"] = os.environ.get("MODELS_DIR", os.path.join(app.root_path, "data"))
 app.register_blueprint(auth.bp)
 app.register_blueprint(admin.bp)
+app.register_blueprint(gifts.bp)
 app.register_blueprint(messages.bp)
 app.register_blueprint(notifications.bp)
 app.register_blueprint(tree_chat.bp)

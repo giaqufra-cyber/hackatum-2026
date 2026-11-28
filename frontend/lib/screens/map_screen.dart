@@ -273,6 +273,29 @@ class _TreePreview extends StatelessWidget {
                     ),
                 ],
               ),
+              if (inReach && store.newWallCount(tree.id) > 0) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.forum_outlined,
+                      size: 14,
+                      color: RatschColors.forest,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${store.newWallCount(tree.id)} new '
+                      '${store.newWallCount(tree.id) == 1 ? 'message' : 'messages'} '
+                      'on ${tree.name}\'s wall',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: RatschColors.forest,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               if (!inReach) ...[
                 const SizedBox(height: 8),
                 Row(

@@ -39,18 +39,19 @@ class GpsTracker {
       );
       if (last != null) _onFix(last);
 
-      _sub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.best,
-          distanceFilter: 2,
-        ),
-      ).listen(
-        _onFix,
-        onError: (Object e) {
-          debugPrint('GPS error: $e');
-          store.setGpsUnavailable('GPS signal lost');
-        },
-      );
+      _sub =
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.best,
+              distanceFilter: 2,
+            ),
+          ).listen(
+            _onFix,
+            onError: (Object e) {
+              debugPrint('GPS error: $e');
+              store.setGpsUnavailable('GPS signal lost');
+            },
+          );
     } catch (e) {
       debugPrint('GPS unavailable: $e');
       store.setGpsUnavailable('GPS unavailable');

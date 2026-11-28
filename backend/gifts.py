@@ -1,0 +1,185 @@
+"""Gifts on trees, taking hanging gifts and redeeming them at partner shops.
+
+Flow for a "thing" gift: someone prepays an item at a partner shop and hangs it
+on a tree (`POST /trees/<id>/gifts`). Someone else under the tree takes it
+(`POST /gifts/<id>/claim`) and gets a code valid for 30 minutes, which the shop
+marks as redeemed (`POST /claims/redeem`). Payment and shop login are mocked.
+"""
+
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from flask import Blueprint, abort, request
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
+
+from auth import current_user
+from db import Claim, Gift, Tree, db
+
+bp = Blueprint("gifts", __name__)
+
+TIERS = ("words", "time", "thing")
+ITEM_PRICES_CENTS = {"brezn": 150, "coffee": 280, "water": 150, "beer": 350}
+CARE_ACTIONS = ("water", "cleanPit")
+REPORT_TYPES = ("fullBin", "noise", "crowding", "damage")
+NOTE_MAX = 200
+CLAIM_VALIDITY = timedelta(minutes=30)
+CLAIM_COOLDOWN = timedelta(days=7)
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC, as SQLite stores it
+
+
+def normalize_code(code):
+    """'rb abc-def', 'ABCDEF' and 'RB-ABC-DEF' all become 'RB-ABC-DEF'."""
+    raw = "".join(c for c in str(code).upper() if c.isalnum())
+    if raw.startswith("RB") and len(raw) == 8:
+        raw = raw[2:]
+    return f"RB-{raw[:3]}-{raw[3:]}" if len(raw) == 6 else None
+
+
+def _new_code():
+    while True:
+        s = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        code = f"RB-{s[:3]}-{s[3:]}"
+        if not Claim.query.filter_by(code=code).first():
+            return code
+
+
+def _gift_query():
+    return Gift.query.options(joinedload(Gift.author), joinedload(Gift.claim))
+
+
+@bp.post("/trees/<int:tree_id>/gifts")
+def create_gift(tree_id):
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, "JSON body required")
+    tier = data.get("tier")
+    if tier not in TIERS:
+        abort(400, f"tier must be one of: {', '.join(TIERS)}")
+    note = data.get("note") or ""
+    if not isinstance(note, str) or len(note.strip()) > NOTE_MAX:
+        abort(400, f"note must be text of at most {NOTE_MAX} characters")
+    note = note.strip()
+    if tier in ("words", "thing") and not note:
+        abort(400, "A note is required for this gift")
+
+    fields = {}
+    if tier == "thing":
+        item, shop_id = data.get("item"), data.get("shop_id")
+        if item not in ITEM_PRICES_CENTS:
+            abort(400, f"item must be one of: {', '.join(ITEM_PRICES_CENTS)}")
+        if not isinstance(shop_id, str) or not shop_id.strip():
+            abort(400, "shop_id is required for a thing gift")
+        fields = {"item": item, "shop_id": shop_id.strip(), "price_cents": ITEM_PRICES_CENTS[item]}
+    elif tier == "time":
+        care, report = data.get("care"), data.get("report")
+        if (care is None) == (report is None):
+            abort(400, "A time gift needs either 'care' or 'report'")
+        if care is not None:
+            if care not in CARE_ACTIONS:
+                abort(400, f"care must be one of: {', '.join(CARE_ACTIONS)}")
+            if not data.get("has_photo"):
+                abort(400, "A care action needs a photo")
+            fields = {"care": care, "has_photo": True}
+        else:
+            if report not in REPORT_TYPES:
+                abort(400, f"report must be one of: {', '.join(REPORT_TYPES)}")
+            fields = {"report": report}
+
+    gift = Gift(tree=tree, author=current_user(), tier=tier, note=note,
+                anonymous=bool(data.get("anonymous")), **fields)
+    db.session.add(gift)
+    db.session.commit()
+    return gift.to_dict(current_user()), 201
+
+
+@bp.get("/trees/<int:tree_id>/gifts")
+def list_gifts(tree_id):
+    db.session.get(Tree, tree_id) or abort(404)
+    gifts = (_gift_query().filter_by(tree_id=tree_id)
+             .order_by(Gift.created_at.desc(), Gift.id.desc()).all())
+    viewer = current_user()
+    return [g.to_dict(viewer) for g in gifts]
+
+
+@bp.get("/me/gifts")
+def my_gifts():
+    gifts = (_gift_query().filter_by(author_id=current_user().id)
+             .order_by(Gift.created_at.desc(), Gift.id.desc()).all())
+    return [g.to_dict(current_user()) for g in gifts]
+
+
+@bp.post("/gifts/<int:gift_id>/claim")
+def claim_gift(gift_id):
+    gift = db.session.get(Gift, gift_id) or abort(404)
+    user = current_user()
+    if gift.tier != "thing":
+        abort(400, "Only hanging things can be taken")
+    if gift.claim is not None:
+        abort(409, "This gift was already taken")
+    now = _now()
+    last = (Claim.query.filter_by(user_id=user.id)
+            .order_by(Claim.created_at.desc()).first())
+    if last is not None and last.created_at > now - CLAIM_COOLDOWN:
+        abort(429, "Only one hanging gift per week")
+    claim = Claim(gift=gift, user=user, code=_new_code(),
+                  created_at=now, expires_at=now + CLAIM_VALIDITY)
+    db.session.add(claim)
+    try:
+        db.session.commit()
+    except IntegrityError:  # someone took it at the same moment
+        db.session.rollback()
+        abort(409, "This gift was already taken")
+    return claim.to_dict(user), 201
+
+
+@bp.get("/me/claims")
+def my_claims():
+    claims = (Claim.query.options(joinedload(Claim.gift))
+              .filter_by(user_id=current_user().id)
+              .order_by(Claim.created_at.desc()).all())
+    return [c.to_dict(current_user()) for c in claims]
+
+
+@bp.post("/claims/redeem")
+def redeem():
+    """Shop side: hand out the item for a code. Business outcomes are answered
+    with 200 and a `status`, so the shop screen can show them."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data.get("code") or not data.get("shop_id"):
+        abort(400, "'code' and 'shop_id' are required")
+    code = normalize_code(data["code"])
+    claim = code and Claim.query.filter_by(code=code).first()
+    if not claim:
+        return {"status": "unknown", "claim": None}
+    if claim.gift.shop_id != data["shop_id"]:
+        status = "wrong_shop"
+    elif claim.redeemed_at is not None:
+        status = "already_redeemed"
+    elif _now() > claim.expires_at:
+        status = "expired"
+    else:
+        claim.redeemed_at = _now()
+        db.session.commit()
+        status = "ok"
+    result = claim.to_dict(current_user())
+    result["code"] = claim.code  # the shop typed it in
+    return {"status": status, "claim": result}
+
+
+@bp.get("/shops/<shop_id>/gifts")
+def shop_gifts(shop_id):
+    """Thing gifts hung at a shop in the last `days` days (default 7), newest first."""
+    days = request.args.get("days", 7, type=int)
+    if not 1 <= days <= 365:
+        abort(400, "days must be between 1 and 365")
+    gifts = (_gift_query().filter(Gift.shop_id == shop_id, Gift.tier == "thing",
+                                  Gift.created_at >= _now() - timedelta(days=days))
+             .order_by(Gift.created_at.desc(), Gift.id.desc()).all())
+    viewer = current_user()
+    return [g.to_dict(viewer) for g in gifts]
