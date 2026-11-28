@@ -14,7 +14,8 @@ from sqlalchemy.orm import joinedload
 
 import auth
 from db import MEASUREMENT_FIELDS, Message, Notification, Tree, User, db
-from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
+from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, FESTIVAL_SEASONS, base_season,
+                             build_stylized_glb, resolve_mode)
 
 bp = auth.token_exempt(Blueprint("admin", __name__, url_prefix="/admin"))
 
@@ -180,7 +181,7 @@ def tree_detail(tree_id):
             db.session.commit()
             flash("Tree saved", "ok")
         return redirect(url_for("admin.tree_detail", tree_id=tree.id))
-    return render_template("admin/tree.html", tree=tree,
+    return render_template("admin/tree.html", tree=tree, festival_modes=FESTIVAL_SEASONS,
                            text_fields=EDITABLE_TEXT_FIELDS, measurement_fields=MEASUREMENT_FIELDS)
 
 
@@ -191,8 +192,14 @@ def tree_model(tree_id):
         detail = request.args.get("detail", DEFAULT_DETAIL)
         if detail not in DETAIL_LEVELS:
             abort(400)
-        return Response(build_stylized_glb(tree, detail), mimetype="model/gltf-binary", headers={
-            "Content-Disposition": f"attachment; filename=tree_{tree.id}_cute_{detail}.glb"})
+        try:
+            mode = resolve_mode(request.args.get("mode"))
+        except ValueError as exc:
+            abort(400, str(exc))
+        return Response(build_stylized_glb(tree, detail, mode=mode), mimetype="model/gltf-binary",
+                        headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode,
+                                 "Content-Disposition":
+                                 f"attachment; filename=tree_{tree.id}_cute_{mode}_{detail}.glb"})
     if tree.model_path is None:
         abort(404)
     return send_from_directory(current_app.config["MODELS_DIR"], tree.model_path,

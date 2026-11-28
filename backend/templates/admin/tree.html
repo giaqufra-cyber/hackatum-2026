@@ -29,6 +29,8 @@
     <tr><th>3D model</th><td>{% if tree.model_path %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id) }}">{{ tree.model_path }}</a>{% else %}—{% endif %}</td></tr>
     <tr><th>Cute model</th><td>Download .glb:
       {% for level in ['low', 'medium', 'high'] %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', detail=level) }}">{{ level }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+    <tr><th>Festival models</th><td>
+      {% for mode in festival_modes %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', mode=mode) }}">{{ mode | capitalize }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
   </table>
 </div>
 

@@ -9,7 +9,8 @@ Layouts are written in normalised crown coordinates: a clump
 (cx, cy, cz, sx, sy) sits at (cx * R, crown_base + cy * H, cz * R) with radii
 (sx * R, sy * H, sx * R), where R is the crown radius and H the crown height.
 
-Trees stand on a small, slightly rugged grass tile with a few flowers (optional).
+Seasonal foliage and branches share the same tree silhouette. The optional
+ground tile has spring wildflowers or a layer of winter snow.
 
 Units are metres, Y is up, the origin is the base of the trunk (= ground level),
 east is +X and north is -Z. Output is flat-shaded (unshared vertices). Polygon density is set
@@ -21,6 +22,8 @@ import json
 import math
 import random
 import struct
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 # --- Polygon density ---------------------------------------------------------
 
@@ -56,6 +59,34 @@ DETAIL_LEVELS = {
     },
 }
 DEFAULT_DETAIL = "high"
+SEASONS = ("spring", "summer", "autumn", "winter")
+FESTIVAL_SEASONS = {"christmas": "winter", "easter": "spring",
+                    "oktoberfest": "autumn", "halloween": "autumn", "silvester": "winter"}
+MODEL_MODES = (*SEASONS, *FESTIVAL_SEASONS)
+MUNICH = ZoneInfo("Europe/Berlin")
+
+
+def resolve_season(mode=None, *, now=None):
+    """Use the requested season, or Munich's current meteorological season."""
+    if mode is not None:
+        if mode not in SEASONS:
+            raise ValueError(f"mode must be one of: {', '.join(SEASONS)}")
+        return mode
+    month = (datetime.now(MUNICH) if now is None else now.astimezone(MUNICH)).month
+    return SEASONS[(month // 3 - 1) % len(SEASONS)]
+
+
+def resolve_mode(mode=None):
+    """Use a requested model style, or the current season for automatic mode."""
+    if mode is None:
+        return resolve_season()
+    if mode not in MODEL_MODES:
+        raise ValueError(f"mode must be one of: {', '.join(MODEL_MODES)}")
+    return mode
+
+
+def base_season(mode):
+    return FESTIVAL_SEASONS.get(mode, mode)
 
 # --- Ground ------------------------------------------------------------------
 
@@ -64,6 +95,7 @@ GROUND_COLORS = {"grass": "#8cc152", "grass_light": "#a5d16a", "dirt": "#8b6a4a"
 # Flower petal colour -> centre colour
 FLOWER_COLORS = {"#ffffff": "#f9c74f", "#ffd54f": "#e07a2e", "#f48fb1": "#f9c74f",
                  "#c5a3e0": "#f9c74f"}
+SNOW_GROUND_COLORS = {"ground_snow": "#f6faff", "ground_snow_shadow": "#d2e3ef"}
 
 # --- Species styles ----------------------------------------------------------
 
@@ -130,6 +162,19 @@ PROPORTIONS = {
 }
 # Layouts whose branches show between the clumps
 BRANCHED = {"airy", "vase", "weeping", "umbrella", "oak"}
+AUTUMN_PALETTES = {
+    "acer": ("#a33323", "#f5953f"),
+    "aesculus": ("#9b582f", "#db9d55"),
+    "betula": ("#bd8527", "#f7d66a"),
+    "fagus": ("#9d4227", "#d58a48"),
+    "ginkgo": ("#d09926", "#ffe163"),
+    "larix": ("#b9862c", "#efc854"),
+    "quercus": ("#92462b", "#cb8b4b"),
+    "sorbus": ("#a43d35", "#e17d41"),
+    "tilia": ("#ba8c2b", "#e9bd57"),
+}
+SPRING_BLOSSOMS = {"malus": ("blossom", "#ffcad8"), "robinia": ("blossom", "#fff4de")}
+AUTUMN_ACCENTS = {"fruit", "berries"}
 
 
 def species_style(tree_type):
@@ -146,20 +191,26 @@ def is_conifer(tree_type):
 
 # --- Entry point -------------------------------------------------------------
 
-def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, weather=None,
-                       intensity=0.6, night=False):
+def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None):
     """Return the .glb bytes of a cute low-poly version of `tree`.
 
     `detail` is a key of DETAIL_LEVELS or a dict with the same keys;
-    `ground` adds the grass tile with flowers; `weather` (a weather_scene.KINDS
-    value) adds an animated low-poly sky: clouds, sun/moon, rain, snow, fog,
-    lightning. `intensity` (0..1) sets how hard it rains or snows.
+    `ground` adds the ground tile. `mode` selects a season or festival.
     """
     q = DETAIL_LEVELS[detail] if isinstance(detail, str) else detail
+    if season is not None and mode is not None:
+        raise ValueError("Choose either mode or season")
+    mode = resolve_mode(mode) if season is None else resolve_season(season)
+    season = base_season(mode)
     layout, dark, light, opts = species_style(tree.type)
-    rng = random.Random(tree.id)  # same tree -> same model every time
+    genus = ((tree.type or "").strip().lower().split() or [""])[0]
+    evergreen = layout.startswith("conifer") and genus != "larix"
+    bare = season == "winter" and not evergreen and mode != "christmas"
+    seed = getattr(tree, "tree_code", None) or tree.id
+    rng = random.Random(seed)
     d = _dimensions(tree, layout)
-    parts = {"bark": [], "bark_detail": [], "leaves_dark": [], "leaves_light": [], "accent": []}
+    parts = {"bark": [], "bark_detail": [], "leaves_dark": [], "leaves_light": [],
+             "accent": [], "snow": []}
 
     trunk_top = d["base"] + 0.5 * d["crown_h"]
     r = d["trunk_r"]
@@ -167,40 +218,87 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, weather=None,
                              q["trunk_sides"])
     _trunk_details(parts["bark_detail"], opts.get("trunk"), d, trunk_top, rng, q)
 
-    if layout == "conifer_tiers":
-        _conifer_tiers(parts, d, q)
+    if layout == "conifer_tiers" and not bare:
+        _conifer_tiers(parts, d, q, snowy=season == "winter")
         clumps = []
     else:
-        clumps = _place_clumps(LAYOUTS[layout](rng), d, rng)
+        crown_layout = "pyramidal" if layout == "conifer_tiers" else layout
+        clumps = _place_clumps(LAYOUTS[crown_layout](rng), d, rng)
+    if bare:
+        _winter_branches(parts, clumps, d, q, rng, trunk_top, layout)
+    else:
+        scale = 0.82 if season == "spring" and not evergreen else 1.0
+        clumps = [(center, tuple(radius * scale for radius in radii), sunny)
+                  for center, radii, sunny in clumps]
         for center, radii, sunny in clumps:
             # Own random stream per clump, so the detail level doesn't change the layout
             clump_rng = random.Random(rng.random())
             parts["leaves_light" if sunny else "leaves_dark"] += _clump(
                 center, radii, clump_rng, q["clump_subdivisions"])
+            if season == "winter" and sunny:
+                _snow_cap(parts["snow"], center, radii, rng, q)
         if layout in BRANCHED:
             for center, _, _ in clumps:
                 start = (0.0, d["base"] + rng.uniform(0.0, 0.2) * d["crown_h"], 0.0)
                 end = tuple(c * 0.85 + s * 0.15 for c, s in zip(center, start))
                 parts["bark"] += _tube(start, end, r * 0.45, r * 0.2, q["branch_sides"])
 
-    if "accent" in opts:
-        _accents(parts["accent"], opts["accent"][0], clumps, d, rng, q)
+    accent = _seasonal_accent(genus, opts, season)
+    if accent:
+        _accents(parts["accent"], accent[0], clumps, d, rng, q)
 
+    dark, light = _seasonal_palette(dark, light, genus, season, evergreen, seed)
+    if mode == "christmas":
+        dark = _mix_color(dark if evergreen else "#1e6540", "#12562e", 0.25)
+        light = _mix_color(light if evergreen else "#589758", "#6bac5b", 0.25)
     colors = {"bark": opts.get("bark", DEFAULT_BARK), "bark_detail": _bark_detail_color(opts),
               "leaves_dark": dark, "leaves_light": light,
-              "accent": opts["accent"][1] if "accent" in opts else "#ffffff", **GROUND_COLORS}
+              "accent": accent[1] if accent else "#ffffff", "snow": "#e9f5fc", **GROUND_COLORS}
+    if mode in FESTIVAL_SEASONS:
+        festival_rng = random.Random(f"{mode}-{seed}")
+        _festival_tree(parts, colors, d, trunk_top, mode, festival_rng)
+        if layout == "conifer_tiers" and not bare and mode in {"christmas", "oktoberfest", "silvester"}:
+            _festival_conifer(parts, colors, d, q, mode, festival_rng)
+        elif mode == "christmas" and clumps:
+            _christmas_canopy(parts, colors, clumps, d, festival_rng)
     if ground:
         # Own random stream, so adding the ground doesn't change the tree
-        _ground(parts, colors, d, q, random.Random(f"ground-{tree.id}"))
-    nodes = []
-    if weather:
-        from weather_scene import COLORS, weather_nodes  # weather_scene imports this module
-        nodes = weather_nodes(d, weather, intensity, night, random.Random(f"weather-{tree.id}"))
-        for node in nodes:
-            node["parts"] = [(tris, _hex_to_linear(COLORS[name]), name, opts)
-                             for tris, name, opts in node["parts"]]
+        _ground(parts, colors, d, q, random.Random(f"ground-{seed}"), mode)
     return _to_glb([(tris, _hex_to_linear(colors[name]), name)
-                    for name, tris in parts.items() if tris], nodes)
+                    for name, tris in parts.items() if tris], mode)
+
+
+def _seasonal_accent(genus, options, season):
+    accent = options.get("accent")
+    if season == "spring":
+        if accent and accent[0] in {"blossom", "candles"}:
+            return accent
+        return SPRING_BLOSSOMS.get(genus)
+    if season == "autumn" and accent and accent[0] in AUTUMN_ACCENTS:
+        return accent
+    return None
+
+
+def _seasonal_palette(dark, light, genus, season, evergreen, seed):
+    if season == "spring":
+        dark, light = _mix_color(dark, "#abd966", 0.24), _mix_color(light, "#d9eb92", 0.25)
+    elif season == "autumn" and not evergreen:
+        dark, light = AUTUMN_PALETTES.get(genus, ("#aa612a", "#e6b34b"))
+    elif season == "autumn":
+        dark, light = _mix_color(dark, "#566042", 0.18), _mix_color(light, "#7e8351", 0.18)
+    elif season == "winter":
+        dark, light = _mix_color(dark, "#284b50", 0.35), _mix_color(light, "#8cb4a7", 0.25)
+
+    rng = random.Random(f"palette-{seed}")
+    tint = rng.choice(("#ffe4a6", "#4e584c", "#b6daca"))
+    amount = rng.uniform(0.03, 0.13)
+    return _mix_color(dark, tint, amount), _mix_color(light, tint, amount)
+
+
+def _mix_color(color, other, amount):
+    channels = (round(int(color[i:i + 2], 16) * (1 - amount) + int(other[i:i + 2], 16) * amount)
+                for i in (1, 3, 5))
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
 
 
 # --- Dimensions --------------------------------------------------------------
@@ -362,7 +460,7 @@ def _place_clumps(layout, d, rng):
     return placed
 
 
-def _conifer_tiers(parts, d, q):
+def _conifer_tiers(parts, d, q, snowy=False):
     """Five stacked cones with a drooping lip, plus a pointy top."""
     R, H, base = d["crown_r"], d["crown_h"], d["base"]
     tiers = 5
@@ -376,19 +474,68 @@ def _conifer_tiers(parts, d, q):
         sides = q["cone_sides"]
         parts[name] += _revolve([(y0 + lip, r * 0.75), (y0, r), (y0 + h, 0.0)], sides,
                                 angle_offset=i * math.pi / sides)
+        if snowy:
+            parts["snow"] += _revolve([(y0 + h * 0.36, r * 0.65),
+                                       (y0 + h * 0.58, r * 0.46), (y0 + h * 1.06, 0.0)],
+                                      sides, angle_offset=i * math.pi / sides)
     parts["leaves_light"] += _revolve([(base + H * 0.82, R * 0.12), (base + H, 0.0)],
                                       max(4, q["cone_sides"] * 2 // 3))
 
 
+def _winter_branches(parts, clumps, d, q, rng, trunk_top, layout):
+    """Trace the leaf-on silhouette with a tapered leader and forked limbs."""
+    bark, snow = parts["bark"], parts["snow"]
+    radius, height = d["trunk_r"], d["height"]
+    lean_x, lean_z = (v * d["crown_r"] for v in d["lean"])
+    leader = (lean_x * 0.4, height * 0.81, lean_z * 0.4)
+    bark += _tube((0, trunk_top, 0), leader, radius * 0.55, radius * 0.26, q["trunk_sides"])
+    bark += _tube(leader, (lean_x, height, lean_z), radius * 0.26, radius * 0.04, q["branch_sides"])
+
+    for center, radii, _ in clumps:
+        x, y, z = center
+        if math.hypot(x, z) < radii[0] * 0.25:
+            # Columnar and pyramidal crowns also have clumps centered on the trunk.
+            angle = rng.uniform(0, math.tau)
+            x, z = math.cos(angle) * radii[0], math.sin(angle) * radii[0]
+        start_y = max(d["base"] * 0.85, min(y - d["crown_h"] * 0.2, trunk_top))
+        rise = y - start_y
+        joint = (0.48 * x, start_y + 0.6 * rise, 0.48 * z)
+        tip_y = y - 0.4 * radii[1] if layout == "weeping" else y + 0.45 * radii[1]
+        tip = (x * 1.24, tip_y, z * 1.24)
+        limb_r = radius * rng.uniform(0.18, 0.35)
+        sides = q["branch_sides"]
+        bark += _tube((0, start_y, 0), joint, limb_r, limb_r * 0.6, sides)
+        bark += _tube(joint, tip, limb_r * 0.6, limb_r * 0.07, sides)
+        for direction in (-1, 1):
+            fork = (x * 0.91 - direction * z * 0.32, y + rng.uniform(0.1, 0.65) * radii[1],
+                    z * 0.91 + direction * x * 0.32)
+            bark += _tube(joint, fork, limb_r * 0.35, limb_r * 0.06, sides)
+        if rng.random() < 0.38:
+            offset = (0, limb_r * 0.42, 0)
+            snow += _tube(tuple(a + b for a, b in zip(joint, offset)),
+                          tuple(a + b for a, b in zip(tip, offset)),
+                          limb_r * 0.45, limb_r * 0.06, sides)
+
+
+def _snow_cap(out, center, radii, rng, q):
+    x, y, z = center
+    rx, ry, rz = radii
+    out.extend(_clump((x, y + ry * 0.65, z), (rx * 0.82, ry * 0.43, rz * 0.82),
+                      random.Random(rng.random()), min(1, q["clump_subdivisions"])))
+
+
 # --- Ground ------------------------------------------------------------------
 
-def _ground(parts, colors, d, q, rng):
-    """Rugged low-poly grass tile around the trunk, with an earthy rim and a few flowers."""
+def _ground(parts, colors, d, q, rng, mode):
+    """Faceted tile with an earthy rim and season-specific surface details."""
     size = max(1.3 * d["crown_r"], 6 * d["trunk_r"])
     bump = 0.035 * size
     thickness = 0.1 * size
     segments, rings = q["ground_segments"], q["ground_rings"]
-    for name in ("grass", "grass_light", "dirt", "flower_stem"):
+    season = base_season(mode)
+    winter = season == "winter"
+    surface, contrast = ("ground_snow", "ground_snow_shadow") if winter else ("grass", "grass_light")
+    for name in (surface, contrast, "dirt"):
         parts.setdefault(name, [])
 
     def ring_points(radius, y_of, offset):
@@ -411,7 +558,7 @@ def _ground(parts, colors, d, q, rng):
             k1 = (k + 1) % segments
             tris += [(lo[k], hi[k], hi[k1]), (lo[k], hi[k1], lo[k1])]
     for tri in tris:
-        parts["grass_light" if rng.random() < 0.3 else "grass"].append(_facing(tri, (0, 1, 0)))
+        parts[contrast if rng.random() < 0.3 else surface].append(_facing(tri, (0, 1, 0)))
 
     # Earthy rim, slightly tapered towards the bottom
     rim = top[-1]
@@ -423,15 +570,53 @@ def _ground(parts, colors, d, q, rng):
             parts["dirt"].append(_facing(tri, (out[0], 0, out[2])))
         parts["dirt"].append(_facing(((0, -thickness, 0), bottom[k], bottom[k1]), (0, -1, 0)))
 
-    # A few flowers on short stems
+    if winter or season == "spring" or mode in {"halloween", "oktoberfest"}:
+        # Scatter decorations on the actual terrain, away from the trunk and rim.
+        centroids = (tuple(sum(axis) / 3 for axis in zip(*tri)) for tri in tris)
+        spots = [point for point in centroids if 0.34 * size < math.hypot(point[0], point[2]) < 0.78 * size]
+        if winter:
+            colors.update(SNOW_GROUND_COLORS)
+            _snowdrifts(parts[surface], spots, size, rng)
+        elif season == "spring":
+            _spring_ground_flowers(parts, colors, spots, size, rng)
+        _festival_ground(parts, colors, spots, size, mode, rng)
+    else:
+        _ground_flowers(parts, colors, size, bump, rng)
+
+
+def _snowdrifts(out, spots, size, rng):
+    for x, y, z in rng.sample(spots, min(len(spots), rng.randint(3, 5))):
+        radius = size * rng.uniform(0.08, 0.14)
+        out.extend(_clump((x, y, z), (radius, radius * 0.45, radius * 0.75), rng, 1))
+
+
+def _spring_ground_flowers(parts, colors, spots, size, rng):
+    stems = parts.setdefault("flower_stem", [])
+    colors["flower_center"] = "#ffc858"
+    centers = parts.setdefault("flower_center", [])
+    palette = ("#ffffff", "#f48fb1", "#c5a3e0", "#ffd54f")
+    count = min(len(spots), rng.randint(10, 15))
+    for i, (x, y, z) in enumerate(rng.sample(spots, count)):
+        radius = size * rng.uniform(0.035, 0.06)
+        head = (x, y + radius * rng.uniform(1.2, 2), z)
+        stems.extend(_tube((x, y - radius * 0.12, z), head, radius * 0.13, radius * 0.08, 4))
+        color = palette[i % len(palette)]
+        material = f"flower_{color[1:]}"
+        colors[material] = color
+        parts.setdefault(material, []).extend(_blossom(head, radius, rng))
+        centers.extend(_octahedron((x, head[1] + radius * 0.26, z),
+                                  (radius * 0.33, radius * 0.2, radius * 0.33)))
+
+
+def _ground_flowers(parts, colors, size, bump, rng):
+    stems = parts.setdefault("flower_stem", [])
     petal_size = 0.06 * size
     for _ in range(rng.randint(4, 9)):
         a = rng.uniform(0, 2 * math.pi)
         dist = rng.uniform(0.35, 0.82) * size
         x, z = dist * math.cos(a), -dist * math.sin(a)
         head_y = bump + rng.uniform(0.6, 1.4) * petal_size
-        parts["flower_stem"] += _tube((x, -bump, z), (x, head_y, z), petal_size * 0.12,
-                                      petal_size * 0.1, 3)
+        stems.extend(_tube((x, -bump, z), (x, head_y, z), petal_size * 0.12, petal_size * 0.1, 3))
         petal = rng.choice(list(FLOWER_COLORS))
         for color, part_y, radii in ((petal, head_y, (petal_size, petal_size * 0.35, petal_size)),
                                      (FLOWER_COLORS[petal], head_y + petal_size * 0.25,
@@ -447,6 +632,275 @@ def _facing(tri, direction):
     if n is not None and sum(a * b for a, b in zip(n, direction)) < 0:
         return tri[0], tri[2], tri[1]
     return tri
+
+
+# --- Festival decorations ---------------------------------------------------
+
+FESTIVAL_PALETTES = {
+    "christmas": ("#db353f", "#ffd566", "#54cbb3"),
+    "easter": ("#f6a3c0", "#9bceff", "#d3a6ef", "#ffdc7f"),
+    "oktoberfest": ("#246bbc", "#fffaf0"),
+    "halloween": ("#eb7424", "#ffa330", "#ce4c2e"),
+    "silvester": ("#ffd063", "#eaf1ff", "#f6ad53"),
+}
+
+
+def _paint(parts, colors, name, color, triangles):
+    colors[name] = color
+    parts.setdefault(name, []).extend(triangles)
+
+
+def _festival_tree(parts, colors, d, trunk_top, mode, rng):
+    """Wrap a garland around the trunk and attach themed ornaments to the cord."""
+    radius, height = d["trunk_r"], d["height"]
+    size = min(radius * 0.56, height * 0.032)
+    phase = rng.uniform(0, math.tau)
+    points = []
+    for step in range(49):
+        progress = step / 48
+        angle = phase + math.tau * 1.6 * progress
+        y = trunk_top * (0.22 + 0.55 * progress)
+        taper = (y - 0.04 * height) / (trunk_top - 0.04 * height)
+        distance = radius * (1 - 0.45 * taper) + size * 0.13
+        points.append((distance * math.cos(angle), y, distance * math.sin(angle)))
+    cord_color = "#fff1ca" if mode == "oktoberfest" else "#b99554"
+    cord = []
+    for start, end in zip(points, points[1:]):
+        cord.extend(_tube(start, end, size * 0.10, size * 0.10, 4))
+    palette = FESTIVAL_PALETTES[mode]
+    spacing = 8 if mode == "oktoberfest" else 4
+    for i, (x, y, z) in enumerate(points[2::spacing]):
+        outward = _normalize((x, 0, z))
+        color_index = i % len(palette)
+        name = f"{mode}_ornament_{color_index}"
+        if mode == "oktoberfest":
+            _oktoberfest_banner(parts, colors, (x, y, z), outward, size * 2.1)
+            continue
+        else:
+            scale = size * rng.uniform(0.7, 1.0)
+            center = (x + outward[0] * scale * 0.7, y - scale,
+                      z + outward[2] * scale * 0.7)
+            hanger_end = (center[0], center[1] + scale * 0.55, center[2])
+            cord.extend(_tube((x, y, z), hanger_end, size * 0.065, size * 0.045, 4))
+            if mode == "easter":
+                triangles = _egg(center, scale)
+                _paint(parts, colors, "easter_egg_band", "#fff6dc",
+                       _revolve([(center[1] - scale * 0.22, scale * 0.81),
+                                 (center[1] + scale * 0.03, scale * 0.81)], 10, center))
+            elif mode == "halloween":
+                triangles = _pumpkin(parts, colors, center, outward, scale, rng)
+            elif mode == "silvester":
+                triangles = _festive_star(center, outward, scale * 1.12, i * math.pi / 10)
+            else:
+                triangles = _clump(center, (scale * 0.72,) * 3, rng, 1)
+        _paint(parts, colors, name, palette[color_index], triangles)
+    _paint(parts, colors, f"{mode}_cord", cord_color, cord)
+
+
+def _oktoberfest_banner(parts, colors, anchor, outward, size, outward_slope=0.22):
+    """Blue lozenges on ivory cloth, readable from both sides."""
+    x, y, z = anchor
+    ox, _, oz = outward
+
+    def point(side, drop, layer=0):
+        depth = drop * outward_slope + layer
+        return (x + (oz * side + ox * depth) * size, y - drop * size,
+                z + (-ox * side + oz * depth) * size)
+
+    a, b, c, d, tip = [point(*uv) for uv in ((-0.83, 0), (0.83, 0), (0.83, 1.42),
+                                             (-0.83, 1.42), (0, 1.83))]
+    panel = [_facing(face, outward) for face in ((a, b, c), (a, c, d), (d, c, tip))]
+    _paint(parts, colors, "oktoberfest_cloth", FESTIVAL_PALETTES["oktoberfest"][1],
+           [*panel, *(tri[::-1] for tri in panel)])
+    diamonds = []
+    for layer in (-0.012, 0.012):
+        normal = outward if layer > 0 else tuple(-value for value in outward)
+        for u, v in ((-0.41, 0.46), (0.41, 0.46), (0, 1.17)):
+            top, right, bottom, left = (point(uu, vv, layer) for uu, vv in
+                                        ((u, v - 0.40), (u + 0.37, v),
+                                         (u, v + 0.40), (u - 0.37, v)))
+            diamonds.extend((_facing((top, right, bottom), normal), _facing((top, bottom, left), normal)))
+    _paint(parts, colors, "oktoberfest_diamonds", FESTIVAL_PALETTES["oktoberfest"][0], diamonds)
+
+
+def _festival_conifer(parts, colors, d, q, mode, rng):
+    """Attach decorations to the exposed lower tier, outside the dense needles."""
+    radius = d["crown_r"]
+    tier_fraction = 0.22
+    tier_height = d["crown_h"] * 0.34
+    y = d["base"] + tier_height * tier_fraction
+    half_face = math.pi / q["cone_sides"]
+    palette = FESTIVAL_PALETTES[mode]
+    phase = rng.uniform(0, math.tau)
+    count = 6 if mode == "oktoberfest" else 12
+    for i in range(count):
+        angle = phase + i * math.tau / count
+        outward = (math.cos(angle), 0, math.sin(angle))
+        face_offset = angle % (2 * half_face) - half_face
+        distance = radius * (1 - tier_fraction) * math.cos(half_face) / math.cos(face_offset)
+        anchor = (outward[0] * distance, y, outward[2] * distance)
+        if mode == "oktoberfest":
+            _oktoberfest_banner(parts, colors, anchor, outward, radius * 0.13,
+                                outward_slope=radius / tier_height + 0.13)
+            continue
+        size = radius * rng.uniform(0.09, 0.13)
+        center = (anchor[0] + outward[0] * size, y - size * 0.4,
+                  anchor[2] + outward[2] * size)
+        hanger = _tube(anchor, center, size * 0.09, size * 0.055, 4)
+        _paint(parts, colors, f"{mode}_canopy_hangers", "#ceaa58", hanger)
+        mesh = (_festive_star(center, outward, size, i * math.pi / 10) if mode == "silvester"
+                else _clump(center, (size * 0.78,) * 3, rng, 1))
+        color = i % len(palette)
+        _paint(parts, colors, f"{mode}_canopy_{color}", palette[color], mesh)
+
+
+def _christmas_canopy(parts, colors, clumps, d, rng):
+    palette = FESTIVAL_PALETTES["christmas"]
+    weights = [radii[0] for _, radii, _ in clumps]
+    radius = d["crown_r"]
+    for i in range(12):
+        size = radius * rng.uniform(0.06, 0.10)
+        center = _accent_spot("bauble", clumps, weights, size, rng)
+        if center is not None:
+            color = i % len(palette)
+            _paint(parts, colors, f"christmas_canopy_{color}", palette[color],
+                   _clump(center, (size,) * 3, rng, 1))
+
+
+def _festive_star(center, outward, size, turn=0):
+    """A beveled five-point star with a metallic-looking faceted face."""
+    x, y, z = center
+    ox, _, oz = outward
+    rim = []
+    for i in range(10):
+        angle = turn + i * math.tau / 10
+        radius = size if i % 2 == 0 else size * 0.41
+        offset = radius * math.sin(angle)
+        rim.append((x + oz * offset, y + radius * math.cos(angle), z - ox * offset))
+    front = (x + ox * size * 0.21, y, z + oz * size * 0.21)
+    back = (x - ox * size * 0.21, y, z - oz * size * 0.21)
+    return [_facing((cap, a, b), direction)
+            for a, b in zip(rim, rim[1:] + rim[:1])
+            for cap, direction in ((front, outward), (back, (-ox, 0, -oz)))]
+
+
+def _egg(center, size):
+    y = center[1]
+    profile = ((-1.05, 0), (-0.90, 0.45), (-0.48, 0.77), (-0.10, 0.80),
+               (0.32, 0.65), (0.77, 0.36), (1.04, 0))
+    return _revolve([(y + height * size, radius * size) for height, radius in profile], 10, center)
+
+
+def _pumpkin(parts, colors, center, outward, size, rng):
+    x, y, z = center
+    ox, _, oz = outward
+    stem = _tube((x, y + 0.67 * size, z), (x + 0.15 * size, y + 1.04 * size, z),
+                 size * 0.17, size * 0.11, 5)
+    _paint(parts, colors, "halloween_stems", "#5f6d38", stem)
+
+    def face_point(side, up, depth):
+        return (x + (oz * side + ox * depth) * size, y + up * size,
+                z + (-ox * side + oz * depth) * size)
+
+    eyes = []
+    for side in (-0.35, 0.35):
+        eyes.append(_facing((face_point(side - 0.16, 0.05, 0.96),
+                             face_point(side + 0.16, 0.05, 0.96),
+                             face_point(side, 0.36, 0.96)), outward))
+    mouth = _facing((face_point(-0.38, -0.13, 0.96), face_point(0.38, -0.13, 0.96),
+                     face_point(0, -0.38, 0.96)), outward)
+    _paint(parts, colors, "halloween_faces", "#4a2234", [*eyes, mouth])
+    return _clump(center, (size, size * 0.75, size), rng, 1)
+
+
+def _festival_ground(parts, colors, spots, size, mode, rng):
+    if mode in {"oktoberfest", "silvester"}:
+        _festival_ground_showpieces(parts, colors, spots, size, mode, rng)
+        return
+    if mode not in {"christmas", "easter", "halloween"}:
+        return
+    for i, (x, y, z) in enumerate(rng.sample(spots, min(4, len(spots)))):
+        scale = size * rng.uniform(0.09, 0.14)
+        center = (x, y + scale * 0.73, z)
+        if mode == "christmas":
+            triangles = _gift(parts, colors, (x, y, z), scale)
+        elif mode == "easter":
+            triangles = _egg(center, scale)
+        else:
+            triangles = _pumpkin(parts, colors, center, _normalize((x, 0, z)), scale, rng)
+        palette = FESTIVAL_PALETTES[mode]
+        _paint(parts, colors, f"{mode}_ground_{i}", palette[i % len(palette)], triangles)
+
+
+def _festival_ground_showpieces(parts, colors, spots, size, mode, rng):
+    placements = []
+    if mode == "silvester":
+        spots = [point for point in spots if math.hypot(point[0], point[2]) > 0.59 * size]
+    for point in rng.sample(spots, len(spots)):
+        if all(math.hypot(point[0] - x, point[2] - z) > 0.31 * size for x, _, z in placements):
+            placements.append(point)
+        if len(placements) == 3:
+            break
+    for i, (x, y, z) in enumerate(placements):
+        scale = size * rng.uniform(0.11, 0.15)
+        if mode == "oktoberfest":
+            _pretzel(parts, colors, (x, y, z), scale, rng.uniform(0, math.tau))
+        else:
+            _silvester_sparkler(parts, colors, (x, y, z), scale, i)
+
+
+def _pretzel(parts, colors, position, size, angle):
+    """A looped pretzel with crossed ends and coarse salt."""
+    x, y, z = position
+    cos_angle, sin_angle = math.cos(angle), math.sin(angle)
+    outline = ((-.29, .60), (-.10, .24), (.35, -.30), (.59, -.43), (.82, -.31),
+               (.95, -.06), (.87, .23), (.65, .49), (.34, .64), (0, .69),
+               (-.34, .64), (-.65, .49), (-.87, .23), (-.95, -.06), (-.82, -.31),
+               (-.59, -.43), (-.35, -.30), (.10, .24), (.29, .60))
+    path = [(x + size * (u * cos_angle - v * sin_angle), y + size * .16,
+             z + size * (u * sin_angle + v * cos_angle)) for u, v in outline]
+    dough = []
+    for a, b in zip(path, path[1:]):
+        dough.extend(_tube(a, b, size * .145, size * .145, 6))
+    for point in path[1:-1]:
+        dough.extend(_octahedron(point, (size * .145,) * 3))
+    _paint(parts, colors, "oktoberfest_ground_pretzels", "#ac5b2d", dough)
+    salt = []
+    for px, py, pz in path[2:-2:2]:
+        salt.extend(_box((px, py + size * .145, pz), (size * .035,) * 3))
+    _paint(parts, colors, "oktoberfest_ground_salt", "#fff2dc", salt)
+
+
+def _silvester_sparkler(parts, colors, position, size, index):
+    x, y, z = position
+    top = (x, y + size * (2.0 + index * .44), z)
+    handle = _tube((x, y - size * .13, z), top, size * .055, size * .038, 5)
+    _paint(parts, colors, "silvester_ground_stems", "#445273", handle)
+    palette = FESTIVAL_PALETTES["silvester"]
+    # Two intersecting star profiles read as a sparkler from any orbit angle.
+    sparks = _festive_star(top, (1, 0, 0), size, index * .33)
+    sparks += _festive_star(top, (0, 0, 1), size * .84, .22 + index * .33)
+    _paint(parts, colors, f"silvester_ground_sparkler_{index}", palette[index], sparks)
+
+
+def _gift(parts, colors, position, size):
+    x, y, z = position
+    top = y + size * 1.1
+    ribbons = _box((x, top, z), (size * 0.84, size * 0.055, size * 0.16))
+    ribbons += _box((x, top, z), (size * 0.16, size * 0.058, size * 0.74))
+    _paint(parts, colors, "christmas_gift_ribbon", "#fff1c3", ribbons)
+    return _box((x, y + size * 0.50, z), (size * 0.83, size * 0.60, size * 0.73))
+
+
+def _box(center, half_size):
+    """An outward-facing cuboid given its center and half dimensions."""
+    points = [tuple(c + h * sign for c, h, sign in zip(center, half_size, signs))
+              for signs in ((-1, -1, -1), (-1, -1, 1), (-1, 1, -1), (-1, 1, 1),
+                            (1, -1, -1), (1, -1, 1), (1, 1, -1), (1, 1, 1))]
+    faces = ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
+             (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))
+    return [tuple(points[i] for i in indices)
+            for a, b, c, d in faces for indices in ((a, b, c), (a, c, d))]
 
 
 # --- Details -----------------------------------------------------------------
@@ -492,9 +946,22 @@ def _accents(out, kind, clumps, d, rng, q):
             for scale, rise in CANDLE_BLOBS:
                 out += _clump((p[0], p[1] + rise * s, p[2]), (s * scale,) * 3, blob_rng, 0)
         elif kind == "blossom":
-            out += _octahedron(p, (s, s * 0.6, s))
+            out += _blossom(p, s, rng)
         else:
             out += _octahedron(p, (s, s, s))
+
+
+def _blossom(center, size, rng):
+    """Five raised petals around a small faceted flower center."""
+    x, y, z = center
+    phase = rng.uniform(0, math.tau)
+    petals = _octahedron(center, (size * 0.46, size * 0.35, size * 0.46))
+    for i in range(5):
+        angle = phase + math.tau * i / 5
+        point = (x + size * 0.57 * math.cos(angle), y + size * 0.12,
+                 z + size * 0.57 * math.sin(angle))
+        petals += _octahedron(point, (size * 0.46, size * 0.25, size * 0.46))
+    return petals
 
 
 # Horse chestnut flower cluster: (blob radius, height above the base) in accent sizes
@@ -624,8 +1091,8 @@ def _octahedron(center, radii):
     px, nx = (cx + rx, cy, cz), (cx - rx, cy, cz)
     py, ny = (cx, cy + ry, cz), (cx, cy - ry, cz)
     pz, nz = (cx, cy, cz + rz), (cx, cy, cz - rz)
-    return [(px, py, pz), (pz, py, nx), (nx, py, nz), (nz, py, px),
-            (pz, ny, px), (nx, ny, pz), (nz, ny, nx), (px, ny, nz)]
+    return [(px, pz, py), (pz, nx, py), (nx, nz, py), (nz, px, py),
+            (pz, px, ny), (nx, pz, ny), (nz, nx, ny), (px, nz, ny)]
 
 
 def _cross(a, b):
@@ -650,84 +1117,39 @@ def _hex_to_linear(color):
 
 # --- glTF binary -------------------------------------------------------------
 
-def _to_glb(parts, extra_nodes=()):
-    """parts: [(triangles, linear rgb, name)] -> .glb bytes, one material per part.
-
-    extra_nodes: [{"name", "parts": [(triangles, linear rgb, name, opts)],
-    "translation"?, "animation"?}] become own nodes next to the tree; opts may
-    set "emissive" (0..1 glow) and "alpha" (< 1 is see-through). Each
-    animation is {"path", "interpolation", "times", "values"}; all of them are
-    joined into one looping glTF animation.
-    """
+def _to_glb(parts, mode):
+    """parts: [(triangles, linear rgb, name)] -> .glb bytes, one material per part."""
+    extras = {"season": base_season(mode)}
+    if mode in FESTIVAL_SEASONS:
+        extras["mode"] = mode
     gltf = {"asset": {"version": "2.0", "generator": "tree-api stylize.py"},
-            "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "tree"}],
+            "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0, "name": "tree", "extras": extras}],
             "meshes": [{"primitives": []}], "materials": [], "accessors": [], "bufferViews": []}
     blob = bytearray()
 
-    def add_view(data, target=34962, **accessor):
-        view = {"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)}
-        if target:
-            view["target"] = target
-        gltf["bufferViews"].append(view)
+    def add_view(data, **accessor):
+        gltf["bufferViews"].append({"buffer": 0, "byteOffset": len(blob),
+                                    "byteLength": len(data), "target": 34962})
         blob.extend(data)
         gltf["accessors"].append({"bufferView": len(gltf["bufferViews"]) - 1,
-                                  "componentType": 5126, **accessor})
+                                  "componentType": 5126, "type": "VEC3", **accessor})
         return len(gltf["accessors"]) - 1
 
-    def add_primitive(mesh, tris, color, name, opts=None):
-        opts = opts or {}
+    for tris, color, name in parts:
         positions = [v for tri in tris for v in tri]
         normals = [n for tri in tris for n in [_normal(tri)] * 3]
         pos_acc = add_view(struct.pack(f"<{len(positions) * 3}f", *(c for v in positions for c in v)),
-                           type="VEC3", count=len(positions),
+                           count=len(positions),
                            min=[min(v[i] for v in positions) for i in range(3)],
                            max=[max(v[i] for v in positions) for i in range(3)])
         nrm_acc = add_view(struct.pack(f"<{len(normals) * 3}f", *(c for n in normals for c in n)),
-                           type="VEC3", count=len(normals))
-        alpha = opts.get("alpha", 1.0)
-        material = {"name": name, "pbrMetallicRoughness": {
-            "baseColorFactor": [*color, alpha], "metallicFactor": 0.0, "roughnessFactor": 0.9}}
-        if opts.get("emissive"):
-            material["emissiveFactor"] = [c * opts["emissive"] for c in color]
-        if alpha < 1:
-            material["alphaMode"] = "BLEND"
-            material["doubleSided"] = True
-        gltf["materials"].append(material)
-        mesh["primitives"].append({
+                           count=len(normals))
+        gltf["materials"].append({"name": name, "pbrMetallicRoughness": {
+            "baseColorFactor": [*color, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.9}})
+        gltf["meshes"][0]["primitives"].append({
             "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc},
             "material": len(gltf["materials"]) - 1})
-
-    for tris, color, name in parts:
-        add_primitive(gltf["meshes"][0], tris, color, name)
-
-    samplers, channels = [], []
-    for spec in extra_nodes:
-        mesh = {"primitives": []}
-        for tris, color, name, opts in spec["parts"]:
-            if tris:
-                add_primitive(mesh, tris, color, name, opts)
-        if not mesh["primitives"]:
-            continue
-        gltf["meshes"].append(mesh)
-        node = {"mesh": len(gltf["meshes"]) - 1, "name": spec["name"]}
-        if "translation" in spec:
-            node["translation"] = list(spec["translation"])
-        gltf["nodes"].append(node)
-        node_index = len(gltf["nodes"]) - 1
-        gltf["scenes"][0]["nodes"].append(node_index)
-        anim = spec.get("animation")
-        if anim:
-            times, values = anim["times"], anim["values"]
-            t_acc = add_view(struct.pack(f"<{len(times)}f", *times), target=None,
-                             type="SCALAR", count=len(times), min=[min(times)], max=[max(times)])
-            width = len(values[0])
-            v_acc = add_view(struct.pack(f"<{len(values) * width}f", *(c for v in values for c in v)),
-                             target=None, type=f"VEC{width}", count=len(values))
-            samplers.append({"input": t_acc, "output": v_acc, "interpolation": anim["interpolation"]})
-            channels.append({"sampler": len(samplers) - 1,
-                             "target": {"node": node_index, "path": anim["path"]}})
-    if channels:
-        gltf["animations"] = [{"name": "weather", "samplers": samplers, "channels": channels}]
 
     gltf["buffers"] = [{"byteLength": len(blob)}]
     json_chunk = json.dumps(gltf, separators=(",", ":")).encode()
