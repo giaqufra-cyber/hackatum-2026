@@ -38,6 +38,7 @@ class User(db.Model):
 
     trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
     adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
+    messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
 
     def set_password(self, password):
         # pbkdf2 instead of werkzeug's default scrypt, which macOS system Python lacks
@@ -87,6 +88,7 @@ class Tree(db.Model):
     # Deleting a tree un-adopts it for everyone (their adopted_tree_id becomes NULL)
     adopters = db.relationship("User", back_populates="adopted_tree",
                                foreign_keys="User.adopted_tree_id")
+    messages = db.relationship("Message", back_populates="tree", cascade="all, delete-orphan")
     adopter_count = db.column_property(
         db.select(db.func.count(User.id)).where(User.adopted_tree_id == id)
         .correlate_except(User).scalar_subquery())
@@ -106,6 +108,28 @@ class Tree(db.Model):
         if include_profile:
             data["crown_profile"] = _finite(self.crown_profile)
         return data
+
+
+class Message(db.Model):
+    __tablename__ = "messages"
+    __table_args__ = (db.CheckConstraint("length(content) BETWEEN 1 AND 280",
+                                         name="ck_messages_content_length"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    author_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                          nullable=False, index=True)
+    content = db.Column(db.String(280), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    tree = db.relationship("Tree", back_populates="messages")
+    author = db.relationship("User", back_populates="messages")
+
+    def to_dict(self):
+        return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
+                "author_username": self.author.username, "content": self.content,
+                "created_at": self.created_at.isoformat() + "Z"}
 
 
 def _finite(value):

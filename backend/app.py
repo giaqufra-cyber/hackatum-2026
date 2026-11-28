@@ -6,6 +6,7 @@ from flask import Flask, Response, abort, request, send_from_directory
 
 import admin
 import auth
+import messages
 from auth import current_user
 from db import Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
@@ -21,9 +22,10 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-insecure-key")
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # admin panel session cookie
 # Where .glb tree models are stored; Tree.model_path is relative to this
 app.config["MODELS_DIR"] = os.environ.get("MODELS_DIR", os.path.join(app.root_path, "data"))
-db.init_app(app)
 app.register_blueprint(auth.bp)
 app.register_blueprint(admin.bp)
+app.register_blueprint(messages.bp)
+db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
 

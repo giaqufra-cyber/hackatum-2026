@@ -24,6 +24,7 @@
   <table>
     <tr><th>Owner</th><td>{{ tree.owner.username if tree.owner else '—' }}</td></tr>
     <tr><th>Adopted by</th><td>{% for u in tree.adopters %}{{ u.username }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td></tr>
+    <tr><th>Messages</th><td><a href="{{ url_for('admin.messages', tree_id=tree.id) }}">View messages for this tree</a></td></tr>
     <tr><th>Crown profile</th><td>{% if tree.crown_profile %}{{ tree.crown_profile.heights_m | length }} height slices × {{ tree.crown_profile.azimuths_deg | length }} directions{% else %}—{% endif %}</td></tr>
     <tr><th>3D model</th><td>{% if tree.model_path %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id) }}">{{ tree.model_path }}</a>{% else %}—{% endif %}</td></tr>
     <tr><th>Cute model</th><td>Download .glb:

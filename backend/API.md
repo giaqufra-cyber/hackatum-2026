@@ -341,3 +341,38 @@ curl -H "Authorization: Bearer $TOKEN" 'localhost:5001/trees?lat=48.1489&lon=11.
 # Download a tree's 3D model
 curl -H "Authorization: Bearer $TOKEN" -o tree.glb localhost:5001/trees/546/model
 ```
+
+## Tree messages
+
+All message endpoints require `Authorization: Bearer <token>`. A user may write on any tree without adopting it; many users can write on the same tree. URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
+
+A message contains `id`, `tree_id`, `author_id`, `author_username`, `content` (1–280 characters after trimming), and `created_at` (UTC ISO 8601). The server determines the author from the token.
+
+### `POST /trees/<id>/messages`
+
+Request: `{"content": "I hope something wonderful happens to you today."}`
+
+Response `201`:
+
+```json
+{"id": 1, "tree_id": 499, "author_id": 1, "author_username": "alice", "content": "I hope something wonderful happens to you today.", "created_at": "2026-11-28T09:00:00Z"}
+```
+
+Errors: `400` invalid content or JSON · `401` missing or invalid token · `404` tree not found.
+
+### `GET /trees/<id>/messages`
+
+Returns `200` and an array of messages in the same shape, newest first, or `[]` if none exist. Errors: `401` missing or invalid token · `404` tree not found.
+
+### `DELETE /messages/<id>`
+
+Authors and admins may delete a message. Returns `204` with an empty body. Errors: `401` missing or invalid token · `403` not the author or an admin · `404` message not found.
+
+```sh
+# Set TOKEN to a valid login token and TREE_ID to an existing integer tree ID.
+curl -X POST "localhost:5001/trees/$TREE_ID/messages" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"content":"Have a lovely day!"}'
+curl -H "Authorization: Bearer $TOKEN" "localhost:5001/trees/$TREE_ID/messages"
+curl -X DELETE -H "Authorization: Bearer $TOKEN" "localhost:5001/messages/$MESSAGE_ID"
+```

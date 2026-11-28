@@ -1,0 +1,41 @@
+{% extends "admin/base.html" %}
+{% block title %}Messages{% endblock %}
+{% block content %}
+<h1>Messages</h1>
+
+<div class="card">
+  <form method="get" class="row">
+    {% if tree_id is not none %}<input type="hidden" name="tree_id" value="{{ tree_id }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Search content, author or tree" size="32">
+    <button>Search</button>
+    {% if q or tree_id is not none %}<a href="{{ url_for('admin.messages') }}">Clear</a>{% endif %}
+    <span class="muted">{{ "{:,}".format(messages | length) }} messages{% if tree_id is not none %} for tree #{{ tree_id }}{% endif %}</span>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <tr><th>ID</th><th>Author</th><th>Author ID</th><th>Tree ID</th><th>Tree code</th><th>Content</th><th>Created (UTC)</th><th>Action</th></tr>
+    {% for message in messages %}
+    <tr>
+      <td>{{ message.id }}</td>
+      <td>{{ message.author.username }}</td>
+      <td>{{ message.author_id }}</td>
+      <td><a href="{{ url_for('admin.tree_detail', tree_id=message.tree_id) }}">{{ message.tree_id }}</a></td>
+      <td>{{ message.tree.tree_code or '—' }}</td>
+      <td style="white-space: pre-wrap; overflow-wrap: anywhere; min-width: 180px">{{ message.content }}</td>
+      <td class="muted">{{ message.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.delete_message', message_id=message.id) }}"
+              onsubmit="return confirm('Delete message #{{ message.id }}?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button class="danger">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No messages found.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

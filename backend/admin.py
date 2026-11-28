@@ -10,9 +10,10 @@ import secrets
 from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template,
                    request, send_from_directory, session, url_for)
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
 
 import auth
-from db import MEASUREMENT_FIELDS, Tree, User, db
+from db import MEASUREMENT_FIELDS, Message, Tree, User, db
 from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
 
 bp = auth.token_exempt(Blueprint("admin", __name__, url_prefix="/admin"))
@@ -72,6 +73,7 @@ def dashboard():
         "Users": User.query.count(),
         "Admins": User.query.filter_by(is_admin=True).count(),
         "Trees": Tree.query.count(),
+        "Messages": Message.query.count(),
         "Trees with 3D model": Tree.query.filter(Tree.model_path.isnot(None)).count(),
         "Trees without location": Tree.query.filter(Tree.latitude.is_(None)).count(),
     }
@@ -202,3 +204,32 @@ def delete_tree(tree_id):
     db.session.commit()
     flash(f"Deleted tree #{tree_id}", "ok")
     return redirect(url_for("admin.trees"))
+
+
+# --- Messages ----------------------------------------------------------------
+
+@bp.get("/messages")
+def messages():
+    q = request.args.get("q", "").strip()
+    tree_id = request.args.get("tree_id", type=int)
+    query = Message.query.join(Message.author).join(Message.tree).options(
+        joinedload(Message.author), joinedload(Message.tree))
+    if q:
+        like = f"%{q}%"
+        matches = Message.content.ilike(like) | User.username.ilike(like) | Tree.tree_code.ilike(like)
+        if q.isascii() and q.isdecimal() and len(q) < 19:
+            matches = matches | (Tree.id == int(q))
+        query = query.filter(matches)
+    if tree_id is not None:
+        query = query.filter(Message.tree_id == tree_id)
+    messages = query.order_by(Message.created_at.desc(), Message.id.desc()).all()
+    return render_template("admin/messages.html", messages=messages, q=q, tree_id=tree_id)
+
+
+@bp.post("/messages/<int:message_id>/delete")
+def delete_message(message_id):
+    message = db.session.get(Message, message_id) or abort(404)
+    db.session.delete(message)
+    db.session.commit()
+    flash(f"Deleted message #{message_id}", "ok")
+    return redirect(url_for("admin.messages"))
