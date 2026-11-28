@@ -36,6 +36,8 @@ flask --app app make-admin <username>
 
 `flask --app app import-csv <file.csv>` loads a TreeML dataset CSV. Trees are matched by `treeID`, so re-running it updates existing trees instead of duplicating them. Any `.glb` file in `MODELS_DIR` named `<treeID>.glb` or `<treeID>_<suffix>.glb` (e.g. `..._realistic.glb`) is linked to its tree.
 
+After adding, renaming or deleting `.glb` files, run `flask --app app link-models`. It links new models and unlinks trees whose file is gone, without needing the CSV.
+
 ---
 
 ## Authentication
