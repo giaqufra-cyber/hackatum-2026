@@ -32,8 +32,13 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime, server_default=db.func.now())
+    # A user adopts at most one tree; a tree can be adopted by many users
+    adopted_tree_id = db.Column(db.Integer, db.ForeignKey("trees.id"), index=True)
+    adopted_at = db.Column(db.DateTime)
 
-    trees = db.relationship("Tree", back_populates="owner")
+    trees = db.relationship("Tree", back_populates="owner", foreign_keys="Tree.owner_id")
+    adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
+    messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
 
     def set_password(self, password):
         # pbkdf2 instead of werkzeug's default scrypt, which macOS system Python lacks
@@ -43,7 +48,9 @@ class User(db.Model):
         return check_password_hash(self.password_hash, password)
 
     def to_dict(self):
-        return {"id": self.id, "username": self.username, "is_admin": self.is_admin}
+        return {"id": self.id, "username": self.username, "is_admin": self.is_admin,
+                "adopted_tree_id": self.adopted_tree_id,
+                "adopted_at": self.adopted_at.isoformat() + "Z" if self.adopted_at else None}
 
 
 class Tree(db.Model):
@@ -77,7 +84,14 @@ class Tree(db.Model):
     crown_profile = db.Column(db.JSON)
     model_path = db.Column(db.String(255))  # .glb file, relative to MODELS_DIR
 
-    owner = db.relationship("User", back_populates="trees")
+    owner = db.relationship("User", back_populates="trees", foreign_keys=[owner_id])
+    # Deleting a tree un-adopts it for everyone (their adopted_tree_id becomes NULL)
+    adopters = db.relationship("User", back_populates="adopted_tree",
+                               foreign_keys="User.adopted_tree_id")
+    messages = db.relationship("Message", back_populates="tree", cascade="all, delete-orphan")
+    adopter_count = db.column_property(
+        db.select(db.func.count(User.id)).where(User.adopted_tree_id == id)
+        .correlate_except(User).scalar_subquery())
 
     def to_dict(self, include_profile=False):
         data = {
@@ -88,11 +102,34 @@ class Tree(db.Model):
             "notes": self.notes,
             "owner_id": self.owner_id,
             "has_model": self.model_path is not None,
+            "adopter_count": self.adopter_count,
             **{f: _finite(getattr(self, f)) for f in MEASUREMENT_FIELDS},
         }
         if include_profile:
             data["crown_profile"] = _finite(self.crown_profile)
         return data
+
+
+class Message(db.Model):
+    __tablename__ = "messages"
+    __table_args__ = (db.CheckConstraint("length(content) BETWEEN 1 AND 280",
+                                         name="ck_messages_content_length"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    author_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                          nullable=False, index=True)
+    content = db.Column(db.String(280), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    tree = db.relationship("Tree", back_populates="messages")
+    author = db.relationship("User", back_populates="messages")
+
+    def to_dict(self):
+        return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
+                "author_username": self.author.username, "content": self.content,
+                "created_at": self.created_at.isoformat() + "Z"}
 
 
 def _finite(value):

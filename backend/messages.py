@@ -1,0 +1,42 @@
+"""Authenticated messages attached to trees."""
+
+from flask import Blueprint, abort, request
+from sqlalchemy.orm import joinedload
+
+from auth import current_user
+from db import Message, Tree, db
+
+bp = Blueprint("messages", __name__)
+
+
+@bp.post("/trees/<int:tree_id>/messages")
+def create_message(tree_id):
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    data = request.get_json(silent=True)
+    content = data.get("content") if isinstance(data, dict) else None
+    if not isinstance(content, str) or not 1 <= len(content.strip()) <= 280:
+        abort(400, "Content must contain between 1 and 280 characters")
+    message = Message(tree=tree, author=current_user(), content=content.strip())
+    db.session.add(message)
+    db.session.commit()
+    return message.to_dict(), 201
+
+
+@bp.get("/trees/<int:tree_id>/messages")
+def list_messages(tree_id):
+    db.session.get(Tree, tree_id) or abort(404)
+    messages = (Message.query.options(joinedload(Message.author))
+                .filter_by(tree_id=tree_id)
+                .order_by(Message.created_at.desc(), Message.id.desc()).all())
+    return [message.to_dict() for message in messages]
+
+
+@bp.delete("/messages/<int:message_id>")
+def delete_message(message_id):
+    message = db.session.get(Message, message_id) or abort(404)
+    user = current_user()
+    if message.author_id != user.id and not user.is_admin:
+        abort(403, "You can only delete your own messages")
+    db.session.delete(message)
+    db.session.commit()
+    return "", 204

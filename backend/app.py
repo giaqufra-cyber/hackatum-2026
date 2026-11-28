@@ -1,13 +1,17 @@
 import os
+from datetime import datetime, timezone
 
 import click
-from flask import Flask, abort, request, send_from_directory
+from flask import Flask, Response, abort, request, send_from_directory
 
 import admin
 import auth
+import messages
 from auth import current_user
 from db import Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
+from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
+
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
@@ -18,9 +22,10 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-insecure-key")
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # admin panel session cookie
 # Where .glb tree models are stored; Tree.model_path is relative to this
 app.config["MODELS_DIR"] = os.environ.get("MODELS_DIR", os.path.join(app.root_path, "data"))
-db.init_app(app)
 app.register_blueprint(auth.bp)
 app.register_blueprint(admin.bp)
+app.register_blueprint(messages.bp)
+db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
 
@@ -80,10 +85,11 @@ def get_tree(tree_id):
 @app.get("/trees/<int:tree_id>/model")
 def get_tree_model(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
-    if tree.model_path is None:
-        abort(404, "This tree has no 3D model")
-    return send_from_directory(app.config["MODELS_DIR"], tree.model_path,
-                               mimetype="model/gltf-binary")
+    detail = request.args.get("detail", DEFAULT_DETAIL)
+    if detail not in DETAIL_LEVELS:
+        abort(400, f"detail must be one of: {', '.join(DETAIL_LEVELS)}")
+    ground = request.args.get("ground", "true").lower() not in ("false", "0", "no")
+    return Response(build_stylized_glb(tree, detail, ground), mimetype="model/gltf-binary")
 
 
 @app.post("/trees")
@@ -105,6 +111,39 @@ def delete_tree(tree_id):
     return "", 204
 
 
+@app.post("/trees/<int:tree_id>/adopt")
+def adopt_tree(tree_id):
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    user = current_user()
+    if user.adopted_tree_id == tree.id:
+        return {"user": user.to_dict(), "tree": tree.to_dict()}
+    if user.adopted_tree_id is not None:
+        abort(409, f"You already adopted tree {user.adopted_tree_id}; un-adopt it first")
+    user.adopted_tree = tree
+    user.adopted_at = datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC, as SQLite stores it
+    db.session.commit()
+    db.session.refresh(tree)  # update adopter_count
+    return {"user": user.to_dict(), "tree": tree.to_dict()}, 201
+
+
+@app.delete("/trees/<int:tree_id>/adopt")
+def unadopt_tree(tree_id):
+    user = current_user()
+    if user.adopted_tree_id != tree_id:
+        abort(404, "You haven't adopted this tree")
+    user.adopted_tree = None
+    user.adopted_at = None
+    db.session.commit()
+    return "", 204
+
+
+@app.get("/trees/<int:tree_id>/adopters")
+def tree_adopters(tree_id):
+    tree = db.session.get(Tree, tree_id) or abort(404)
+    return [{"id": u.id, "username": u.username, "adopted_at": u.to_dict()["adopted_at"]}
+            for u in sorted(tree.adopters, key=lambda u: (u.adopted_at or datetime.min, u.id))]
+
+
 @app.cli.command("import-csv")
 @click.argument("csv_path", type=click.Path(exists=True, dir_okay=False))
 def import_csv_command(csv_path):
@@ -119,6 +158,30 @@ def link_models_command():
     linked, cleared = link_models(app.config["MODELS_DIR"])
     db.session.commit()
     print(f"{linked} trees have a 3D model ({cleared} missing files unlinked).")
+
+
+@app.cli.command("export-cute")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False),
+              help="Output folder (default: MODELS_DIR/stylized)")
+@click.option("--detail", type=click.Choice(list(DETAIL_LEVELS)), default=DEFAULT_DETAIL,
+              show_default=True, help="Polygon density (see DETAIL_LEVELS in stylize.py)")
+@click.option("--ground/--no-ground", default=True, show_default=True,
+              help="Add the grass tile with flowers")
+def export_cute_command(out_dir, detail, ground):
+    """Write a cute low-poly .glb for every tree to disk."""
+    out_dir = out_dir or os.path.join(app.config["MODELS_DIR"], "stylized")
+    os.makedirs(out_dir, exist_ok=True)
+    count = 0
+    for tree in Tree.query.order_by(Tree.id):
+        name = f"{tree.tree_code or f'tree_{tree.id}'}_cute.glb"
+        with open(os.path.join(out_dir, name), "wb") as f:
+            f.write(build_stylized_glb(tree, detail, ground))
+        count += 1
+    print(f"Wrote {count} cute models ({detail} detail) to {out_dir}")
+
+
+if not os.path.exists("data/stylized"):
+    export_cute_command()
 
 
 @app.cli.command("make-admin")
