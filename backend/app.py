@@ -83,19 +83,11 @@ def get_tree(tree_id):
 @app.get("/trees/<int:tree_id>/model")
 def get_tree_model(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
-    style = request.args.get("style", "realistic")
-    if style == "cute":  # generated on the fly from the measurements, works for every tree
-        detail = request.args.get("detail", DEFAULT_DETAIL)
-        if detail not in DETAIL_LEVELS:
-            abort(400, f"detail must be one of: {', '.join(DETAIL_LEVELS)}")
-        ground = request.args.get("ground", "true").lower() not in ("false", "0", "no")
-        return Response(build_stylized_glb(tree, detail, ground), mimetype="model/gltf-binary")
-    if style != "realistic":
-        abort(400, "style must be 'realistic' or 'cute'")
-    if tree.model_path is None:
-        abort(404, "This tree has no 3D model")
-    return send_from_directory(app.config["MODELS_DIR"], tree.model_path,
-                               mimetype="model/gltf-binary")
+    detail = request.args.get("detail", DEFAULT_DETAIL)
+    if detail not in DETAIL_LEVELS:
+        abort(400, f"detail must be one of: {', '.join(DETAIL_LEVELS)}")
+    ground = request.args.get("ground", "true").lower() not in ("false", "0", "no")
+    return Response(build_stylized_glb(tree, detail, ground), mimetype="model/gltf-binary")
 
 
 @app.post("/trees")
