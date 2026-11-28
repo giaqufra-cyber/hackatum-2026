@@ -50,7 +50,6 @@ def _new_code():
             return code
 
 
-<<<<<<< HEAD
 def release_lapsed_claims():
     """Codes that ran out without being redeemed: the gift hangs again and the
     claim no longer counts towards its taker's weekly limit."""
@@ -66,12 +65,10 @@ def _release_before_reading():
     # The shop still gets "expired" for a code that just ran out
     if request.endpoint != "gifts.redeem":
         release_lapsed_claims()
-=======
 def _require_adopter(user, tree_id, action):
     """Only people who adopted the tree may take its gifts or read its notes."""
     if user.adopted_tree_id != tree_id:
         abort(403, f"Only people who adopted this tree can {action}")
->>>>>>> 73b3741868dbff5084ef88be5017b5b9de74a648
 
 
 def _gift_query():
