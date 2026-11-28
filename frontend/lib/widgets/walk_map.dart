@@ -94,8 +94,11 @@ class WalkMap extends StatefulWidget {
   /// 0…1: share of trees shown, nearest first (map "activation" animation).
   final Animation<double>? reveal;
 
-  /// Long-press to walk somewhere while there is no live GPS fix.
+  /// Demo: hold the map for [demoHoldDuration] to walk there. This also
+  /// overrides a live GPS fix until `RatschStore.resumeGps`.
   final bool demoWalk;
+
+  static const demoHoldDuration = Duration(seconds: 1);
 
   @override
   State<WalkMap> createState() => _WalkMapState();
@@ -229,8 +232,8 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
   }
 
   void _walkHere(Offset screenPos) {
-    final store = RatschScope.read(context);
-    if (store.gpsLive) return; // the real GPS position wins
+    // Demo: the held position wins over GPS until "back to you".
+    final store = RatschScope.read(context)..startDemoPosition();
     final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
     _walkFrom = WorldProjection.toMeters(
       store.userLocation.lat,
@@ -269,17 +272,29 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
             onScaleUpdate: _onScaleUpdate,
             onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
             onDoubleTap: _onDoubleTap,
-            onLongPressStart: widget.demoWalk
-                ? (d) {
-                    if (!_hadMultiTouch) _walkHere(d.localPosition);
-                  }
-                : null,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([
-                _ctl,
-                if (widget.reveal != null) widget.reveal!,
-              ]),
-              builder: (context, _) => _buildMap(context),
+            child: RawGestureDetector(
+              behavior: HitTestBehavior.opaque,
+              gestures: {
+                if (widget.demoWalk)
+                  LongPressGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        LongPressGestureRecognizer
+                      >(
+                        () => LongPressGestureRecognizer(
+                          duration: WalkMap.demoHoldDuration,
+                        ),
+                        (r) => r.onLongPressStart = (d) {
+                          if (!_hadMultiTouch) _walkHere(d.localPosition);
+                        },
+                      ),
+              },
+              child: ListenableBuilder(
+                listenable: Listenable.merge([
+                  _ctl,
+                  if (widget.reveal != null) widget.reveal!,
+                ]),
+                builder: (context, _) => _buildMap(context),
+              ),
             ),
           ),
         );

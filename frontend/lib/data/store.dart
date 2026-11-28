@@ -391,10 +391,38 @@ class RatschStore extends ChangeNotifier {
       }
       return;
     }
-    gpsLive = true;
+    _lastGps = LatLon(lat, lon);
     gpsAccuracyM = accuracyM;
+    if (demoOverride) return; // a demo walk holds the position
+    gpsLive = true;
     gpsStatus = null;
     moveUser(LatLon(lat, lon));
+  }
+
+  /// True after a demo long-hold on the map: GPS fixes are ignored until
+  /// [resumeGps] (the "back to you" button).
+  bool demoOverride = false;
+  LatLon? _lastGps;
+
+  /// Take the position over for the demo, even while real GPS is live.
+  void startDemoPosition() {
+    if (demoOverride) return;
+    demoOverride = true;
+    gpsLive = false;
+    gpsStatus = 'Demo position – tap "back to you" for GPS';
+    notifyListeners();
+  }
+
+  /// Hand the position back to the real GPS (if there is a fix).
+  void resumeGps() {
+    if (!demoOverride) return;
+    demoOverride = false;
+    final last = _lastGps;
+    if (last != null) {
+      updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
+    } else {
+      notifyListeners();
+    }
   }
 
   void setGpsUnavailable(String reason) {
