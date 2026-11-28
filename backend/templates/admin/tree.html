@@ -33,7 +33,7 @@
     <tr><th>Cute model</th><td>Download .glb:
       {% for level in ['low', 'medium', 'high'] %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', detail=level) }}">{{ level }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
     <tr><th>Festival models</th><td>
-      {% for mode in festival_modes %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', mode=mode) }}">{{ mode | capitalize }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+      {% for mode in festival_modes %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', mode=mode) }}">{{ {'fasching': 'Fasching – Carnival', 'sankt_martin': 'Sankt Martin – Lantern Festival'}.get(mode, mode | capitalize) }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
   </table>
 </div>
 
