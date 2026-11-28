@@ -337,7 +337,7 @@ curl -H "Authorization: Bearer $TOKEN" -o tree.glb localhost:5001/trees/546/mode
 
 ### `POST /trees/<id>/chat`
 
-Talk to the tree you adopted (other trees answer `403`). The reply is written by Claude (`claude-opus-5-5`) speaking as this tree, using its real measurements (species, height, trunk, crown, location). The endpoint is stateless: the app keeps the conversation and sends it with every request. Needs a token, and `ANTHROPIC_API_KEY` on the server.
+Talk to the tree you adopted (other trees answer `403`). The reply is written by Claude (`claude-haiku-5-5`, set by `MODEL` in `tree_chat.py`) speaking as this tree, using its real measurements (species, height, trunk, crown, location). The endpoint is stateless: the app keeps the conversation and sends it with every request. Needs a token, and `ANTHROPIC_API_KEY` on the server.
 
 **Request**
 ```json

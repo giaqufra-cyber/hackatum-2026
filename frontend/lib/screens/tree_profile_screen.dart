@@ -121,8 +121,15 @@ class TreeProfileScreen extends StatelessWidget {
                   ),
                   Positioned(
                     right: 28,
-                    bottom: 84,
+                    bottom: 74,
                     child: IgnorePointer(child: TreeChatQuestion(chat: chat)),
+                  ),
+                  // Show / hide the speech bubbles (top right; the weather
+                  // chip is top left).
+                  const Positioned(
+                    top: 8,
+                    right: 20,
+                    child: TreeChatBubbleToggle(),
                   ),
                   // The chat bar, at the bottom of the tree view.
                   Positioned(

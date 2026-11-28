@@ -22,7 +22,7 @@ class FakeClient:
     def __init__(self, text="Servus! The sun feels lovely on my leaves.", stop_reason="end_turn"):
         self.calls = []
         self.text, self.stop_reason = text, stop_reason
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+        self.messages = SimpleNamespace(create=self.create)
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
@@ -73,7 +73,7 @@ class TreeChatTests(unittest.TestCase):
         self.assertIn("Tilia cordata", call["system"])
         self.assertIn("about 14 m", call["system"])
         self.assertIn("0° · Overcast", call["system"])
-        self.assertEqual(call["model"], "claude-opus-5-5")
+        self.assertEqual(call["model"], tree_chat.MODEL)
 
     def test_refusal_gets_an_in_character_reply(self):
         tree_chat._client = FakeClient(text="", stop_reason="refusal")

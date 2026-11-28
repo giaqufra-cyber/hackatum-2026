@@ -9,6 +9,9 @@ import '../theme.dart';
 
 typedef ChatLine = ({bool fromTree, String text});
 
+/// How opaque the bubbles and the chat field are (the tree shows through).
+const _bubbleOpacity = 0.72;
+
 /// The conversation with one tree (`POST /trees/<id>/chat`). Kept per tree
 /// while the app runs, so it survives closing and reopening the tree.
 class TreeChat extends ChangeNotifier {
@@ -22,6 +25,11 @@ class TreeChat extends ChangeNotifier {
   }
 
   static final Map<String, TreeChat> _chats = {};
+
+  /// Whether the chat over the tree (speech bubbles and chat field) is shown,
+  /// for all trees; the toggle in the tree view switches it. Sending a message
+  /// shows it again, so you never miss the answer.
+  static final showBubbles = ValueNotifier<bool>(true);
 
   static TreeChat of(RatschTree tree) =>
       _chats.putIfAbsent(tree.id, () => TreeChat._(tree));
@@ -67,6 +75,7 @@ class TreeChat extends ChangeNotifier {
     final id = tree.backendId;
     if (text.trim().isEmpty || waiting || id == null) return false;
     lines.add((fromTree: false, text: text.trim()));
+    showBubbles.value = true;
     waiting = true;
     error = null;
     notifyListeners();
@@ -99,27 +108,29 @@ class TreeChatBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: chat,
-      builder: (context, _) {
-        final text = chat.waiting ? null : chat.lastReply;
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
-          switchInCurve: Curves.easeOutBack,
-          transitionBuilder: (child, anim) => ScaleTransition(
-            scale: anim,
-            alignment: Alignment.bottomCenter,
-            child: FadeTransition(opacity: anim, child: child),
-          ),
-          child: SpeechBubble(key: ValueKey(text ?? '…'), text: text),
-        );
-      },
+    return _HideableBubble(
+      child: ListenableBuilder(
+        listenable: chat,
+        builder: (context, _) {
+          final text = chat.waiting ? null : chat.lastReply;
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 320),
+            switchInCurve: Curves.easeOutBack,
+            transitionBuilder: (child, anim) => ScaleTransition(
+              scale: anim,
+              alignment: Alignment.bottomCenter,
+              child: FadeTransition(opacity: anim, child: child),
+            ),
+            child: SpeechBubble(key: ValueKey(text ?? '…'), text: text),
+          );
+        },
+      ),
     );
   }
 }
 
-/// Your last message, as a small green bubble (so you see what the tree is
-/// answering).
+/// Your last message, as a small see-through speech bubble (so you see what
+/// the tree is answering).
 class TreeChatQuestion extends StatelessWidget {
   const TreeChatQuestion({super.key, required this.chat});
 
@@ -127,43 +138,99 @@ class TreeChatQuestion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: chat,
-      builder: (context, _) {
-        final text = chat.lastQuestion;
-        return AnimatedSwitcher(
+    return _HideableBubble(
+      child: ListenableBuilder(
+        listenable: chat,
+        builder: (context, _) {
+          final text = chat.lastQuestion;
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: text == null
+                ? const SizedBox.shrink()
+                : ConstrainedBox(
+                    key: ValueKey(text),
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    // Tail on the right: it comes from you, not the tree.
+                    child: CustomPaint(
+                      painter: const _BubblePainter(
+                        tailAt: 0.85,
+                        opacity: _bubbleOpacity,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          14,
+                          8,
+                          14,
+                          8 + _BubblePainter.tail,
+                        ),
+                        child: Text(
+                          text,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            height: 1.3,
+                            color: RatschColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Fades [child] out (and makes it untappable) while [TreeChat.showBubbles]
+/// is off.
+class _HideableBubble extends StatelessWidget {
+  const _HideableBubble({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: TreeChat.showBubbles,
+      builder: (context, show, child) => IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          opacity: show ? 1 : 0,
           duration: const Duration(milliseconds: 200),
-          child: text == null
-              ? const SizedBox.shrink()
-              : Container(
-                  key: ValueKey(text),
-                  constraints: const BoxConstraints(maxWidth: 260),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: RatschColors.forest,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(16),
-                      topRight: Radius.circular(16),
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(4),
-                    ),
-                  ),
-                  child: Text(
-                    text,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.3,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-        );
-      },
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Small round button that shows or hides the chat (bubbles and field).
+class TreeChatBubbleToggle extends StatelessWidget {
+  const TreeChatBubbleToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: TreeChat.showBubbles,
+      builder: (context, show, _) => Material(
+        color: Colors.white.withValues(alpha: 0.85),
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: show ? 'Hide chat' : 'Show chat',
+          visualDensity: VisualDensity.compact,
+          iconSize: 18,
+          color: RatschColors.forest,
+          onPressed: () => TreeChat.showBubbles.value = !show,
+          icon: Icon(
+            show
+                ? Icons.chat_bubble_outline_rounded
+                : Icons.speaker_notes_off_outlined,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -249,15 +316,16 @@ class _TreeChatInputState extends State<TreeChatInput>
                 ),
               ),
             ),
-          // Your speech bubble: the tail points down-right, towards you.
-          CustomPaint(
-            painter: const _BubblePainter(tailAt: 0.86),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                8,
-                2,
-                4,
-                2 + _BubblePainter.tail,
+          _HideableBubble(
+            child: Container(
+              padding: const EdgeInsets.only(left: 8, right: 2),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: _bubbleOpacity),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(
+                  color: RatschColors.forest.withValues(alpha: 0.35),
+                  width: 1.5,
+                ),
               ),
               child: Row(
                 children: [
@@ -309,7 +377,7 @@ class SpeechBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: const _BubblePainter(),
+      painter: const _BubblePainter(opacity: _bubbleOpacity),
       child: Padding(
         // Extra bottom space for the tail.
         padding: const EdgeInsets.fromLTRB(
@@ -341,12 +409,15 @@ class SpeechBubble extends StatelessWidget {
 }
 
 class _BubblePainter extends CustomPainter {
-  const _BubblePainter({this.tailAt = 0.5});
+  const _BubblePainter({this.tailAt = 0.5, this.opacity = 1});
 
   static const tail = 16.0;
 
   /// Where along the bottom edge the tail sits (0 = left, 1 = right).
   final double tailAt;
+
+  /// Below 1 the tree shows through the bubble.
+  final double opacity;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -371,8 +442,11 @@ class _BubblePainter extends CustomPainter {
       Path()..addRRect(body),
       tailPath,
     );
-    canvas.drawShadow(path, const Color(0x55000000), 4, false);
-    canvas.drawPath(path, Paint()..color = Colors.white);
+    canvas.drawShadow(path, const Color(0x33000000), 4, opacity < 1);
+    canvas.drawPath(
+      path,
+      Paint()..color = Colors.white.withValues(alpha: opacity),
+    );
     canvas.drawPath(
       path,
       Paint()
@@ -384,7 +458,7 @@ class _BubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BubblePainter oldDelegate) =>
-      oldDelegate.tailAt != tailAt;
+      oldDelegate.tailAt != tailAt || oldDelegate.opacity != opacity;
 }
 
 class _TypingDots extends StatefulWidget {
