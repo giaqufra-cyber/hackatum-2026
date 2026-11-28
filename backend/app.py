@@ -10,6 +10,7 @@ import auth
 import messages
 import notifications
 import tree_chat
+import weather
 from auth import current_user
 from db import Notification, Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
@@ -31,6 +32,7 @@ app.register_blueprint(admin.bp)
 app.register_blueprint(messages.bp)
 app.register_blueprint(notifications.bp)
 app.register_blueprint(tree_chat.bp)
+app.register_blueprint(weather.bp)
 db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
