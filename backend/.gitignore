@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 .env
+
+/backend/data/tree_network_data/124028_baeume.gpkg
+*.gpkg
