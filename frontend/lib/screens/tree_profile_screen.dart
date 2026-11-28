@@ -108,6 +108,7 @@ class TreeProfileScreen extends StatelessWidget {
     final t = store.tree(treeId);
     final adopted = store.adoptedTreeId == t.id;
     final envelopes = store.envelopesFor(t.id);
+    final personalUnread = adopted ? store.unreadPersonalMessages(t.id) : 0;
     // Prepaid things first, then the notes everyone can read.
     final hanging = [...store.hangingFor(t.id), ...store.notesFor(t.id)];
     final illustration = TreeIllustration(
@@ -246,14 +247,15 @@ class TreeProfileScreen extends StatelessWidget {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: adopted
+                                      tooltip: personalUnread > 0
+                                          ? '$personalUnread unread personal messages'
+                                          : adopted
                                           ? 'Messages at ${t.name}'
                                           : 'Message wall',
                                       onPressed: () => _openWall(context),
                                       icon: Badge.count(
-                                        count: store.newWallCount(t.id),
-                                        isLabelVisible:
-                                            store.newWallCount(t.id) > 0,
+                                        count: personalUnread,
+                                        isLabelVisible: personalUnread > 0,
                                         child: Icon(
                                           Icons.forum_outlined,
                                           color: RatschColors.forest,

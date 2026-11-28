@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from auth import current_user
-from db import Claim, Gift, Message, NoteRead, Tree, db
+from db import Claim, Gift, Message, NoteNotification, NoteRead, Tree, User, db
 
 bp = Blueprint("gifts", __name__)
 
@@ -65,6 +65,8 @@ def _release_before_reading():
     # The shop still gets "expired" for a code that just ran out
     if request.endpoint != "gifts.redeem":
         release_lapsed_claims()
+
+
 def _require_adopter(user, tree_id, action):
     """Only people who adopted the tree may take its gifts or read its notes."""
     if user.adopted_tree_id != tree_id:
@@ -125,6 +127,12 @@ def create_gift(tree_id):
     gift = Gift(tree=tree, author=current_user(), tier=tier, note=note, pinned=pinned,
                 anonymous=bool(data.get("anonymous")), **fields)
     db.session.add(gift)
+    if tier == "words":
+        recipients = db.session.scalars(
+            db.select(User.id).where(User.adopted_tree_id == tree.id,
+                                     User.id != current_user().id)
+        )
+        db.session.add_all(NoteNotification(user_id=user_id, gift=gift) for user_id in recipients)
     db.session.commit()
     return gift.to_dict(current_user()), 201
 
@@ -158,6 +166,8 @@ def read_note(gift_id):
         abort(404, "You already read this note")
     if not gift.read_by(user):
         db.session.add(NoteRead(gift=gift, user=user, read_at=_now()))
+        NoteNotification.query.filter_by(user_id=user.id, gift_id=gift.id).update(
+            {NoteNotification.is_read: True})
         db.session.commit()
     return gift.to_dict(user, reveal=True)
 

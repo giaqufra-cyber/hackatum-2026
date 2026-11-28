@@ -3,7 +3,7 @@ import unittest
 from test_support import assert_test_database
 from app import app
 from auth import issue_token
-from db import Message, Notification, Tree, User, db
+from db import Gift, Message, NoteNotification, NoteRead, Notification, Tree, User, db
 
 
 class NotificationTests(unittest.TestCase):
@@ -11,12 +11,15 @@ class NotificationTests(unittest.TestCase):
         app.config['TESTING'] = True
         with app.app_context():
             assert_test_database(db)
-            for model in (Notification, Message, User, Tree):
+            for model in (NoteNotification, NoteRead, Gift, Notification, Message, User, Tree):
                 db.session.query(model).delete()
             db.session.commit()
             users = [User(username=name, password_hash='unused', is_admin=(name == 'admin'))
                      for name in ('alice', 'bob', 'charlie', 'visitor', 'admin')]
-            trees = [Tree(tree_code='tree-one'), Tree(tree_code='tree-two')]
+            trees = [
+                Tree(tree_code='tree-one', latitude=48.14, longitude=11.57),
+                Tree(tree_code='tree-two', latitude=48.16, longitude=11.57),
+            ]
             db.session.add_all(users + trees)
             db.session.commit()
             self.ids = {u.username: u.id for u in users}
@@ -92,10 +95,10 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(getattr(self.client, method)(path).status_code, 401)
 
     def test_unread_messages_per_tree(self):
-        # alice adopted tree one (bob joins later, which notifies her too) and
-        # bob writes to her twice; charlie on tree two doesn't count
+        # alice adopted tree one (bob joins later, which notifies her too)
         self.adopt('alice'); self.adopt('bob')
-        self.message('bob', to='alice'); self.message('bob', to='alice')
+        self.assertEqual(self.message('bob', to='alice').status_code, 201)
+        self.assertEqual(self.message('bob', to='alice').status_code, 201)
         self.join_quietly('charlie', 1)
         count = lambda query: self.client.get('/notifications/unread-count' + query,
                                               headers=self.headers('alice')).json['unread_count']
@@ -111,6 +114,108 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(self.client.get('/notifications/unread-count' + query,
                                              headers=self.headers('alice')).status_code, 400)
 
+    def test_nearby_delivery_is_once_and_only_at_the_adopted_tree(self):
+        self.adopt('alice')
+        self.adopt('bob')
+        message = self.message('bob', to='alice')
+        self.assertEqual(message.status_code, 201)
+        with app.app_context():
+            db.session.add(Notification(
+                user_id=self.ids['alice'], actor_id=self.ids['charlie'],
+                tree_id=self.trees[1], type='new_adopter',
+            ))
+            db.session.commit()
+
+        def nearby(name, tree=0, lat=48.14):
+            return self.client.post('/notifications/nearby', headers=self.headers(name),
+                                    json={'tree_id': self.trees[tree], 'lat': lat, 'lon': 11.57})
+
+        self.assertEqual(nearby('alice', lat=48.16).json, [])
+        self.assertEqual(nearby('alice', tree=1, lat=48.16).json, [])
+        self.assertEqual(nearby('visitor').json, [])
+        self.assertEqual(nearby('bob').json, [])
+        self.assertEqual(len(self.notifications('alice', '?unread=true').json), 3)
+
+        pending = nearby('alice', lat=48.14030).json  # About 33 m away.
+        self.assertEqual([row['type'] for row in pending], ['new_adopter', 'new_message'])
+        self.assertTrue(all(not row['is_read'] for row in pending))
+        self.assertEqual(nearby('alice').json, pending)
+        ids = [row['id'] for row in pending]
+        ids.append(next(row['id'] for row in self.notifications('alice').json
+                        if row['tree_id'] == self.trees[1]))
+        for name in ('bob', 'alice', 'alice'):
+            self.assertEqual(self.client.post('/notifications/nearby/seen',
+                                              json={'ids': ids}, headers=self.headers(name)).status_code, 204)
+            if name == 'bob':
+                self.assertEqual(nearby('alice').json, pending)
+        self.assertEqual(nearby('alice').json, [])
+        self.assertEqual([row['tree_id'] for row in self.notifications('alice', '?unread=true').json],
+                         [self.trees[1]])
+        with app.app_context():
+            self.assertIsNotNone(db.session.get(Message, message.json['id']))
+
+    def test_nearby_requires_authentication_and_valid_coordinates(self):
+        self.assertEqual(self.client.post('/notifications/nearby').status_code, 401)
+        self.assertEqual(self.client.post('/notifications/nearby/seen').status_code, 401)
+        for ids in ([], [True], [-1], [2**63], list(range(1, 22))):
+            self.assertEqual(self.client.post('/notifications/nearby/seen', json={'ids': ids},
+                                              headers=self.headers('alice')).status_code, 400)
+        for payload in ({}, {'lat': True, 'lon': 11.57}, {'lat': 91, 'lon': 11.57},
+                        {'lat': 48.14, 'lon': 181}, {'lat': 48.14, 'lon': 11.57, 'tree_id': 0}):
+            self.assertEqual(self.client.post('/notifications/nearby', json=payload,
+                                              headers=self.headers('alice')).status_code, 400)
+
+    def test_community_alerts_and_personal_message_count_are_independent(self):
+        self.adopt('alice')
+        self.join_quietly('bob')
+        self.join_quietly('charlie')
+        tree_id = self.trees[0]
+        self.join_quietly('admin', 1)
+        message = self.message('bob', to='alice')
+        self.assertEqual(message.status_code, 201)
+        gift = self.client.post(f'/trees/{tree_id}/gifts',
+                                json={'tier': 'words', 'note': 'Hello everyone', 'anonymous': True},
+                                headers=self.headers('bob'))
+        self.assertEqual(gift.status_code, 201)
+
+        def nearby(name, lat=48.14, tree=tree_id):
+            return self.client.post('/notifications/nearby', headers=self.headers(name),
+                                    json={'tree_id': tree, 'lat': lat, 'lon': 11.57}).json
+
+        self.assertEqual(nearby('alice', 48.15), [])
+        self.assertEqual(nearby('bob'), [])
+        self.assertEqual(nearby('visitor'), [])
+        self.assertEqual(nearby('admin', 48.16, self.trees[1]), [])
+        alerts = {row['type']: row for row in nearby('alice')}
+        self.assertEqual(set(alerts), {'new_note', 'new_message'})
+        note = alerts['new_note']
+        self.assertEqual(note['gift_id'], gift.json['id'])
+        self.assertNotIn('actor_username', note)
+        self.assertNotIn('Hello everyone', note['body'])
+        count_url = f'/notifications/unread-count?tree_id={tree_id}&type=new_message'
+        self.assertEqual(self.client.get(count_url, headers=self.headers('alice')).json,
+                         {'unread_count': 1, 'unread_personal_count': 1})
+
+        ack = self.client.post('/notifications/nearby/seen',
+                               json={'ids': [alerts['new_message']['id']], 'note_ids': [note['id']]},
+                               headers=self.headers('alice'))
+        self.assertEqual(ack.status_code, 204)
+        self.assertEqual(nearby('alice'), [])
+        self.assertEqual(self.client.get(count_url, headers=self.headers('alice')).json,
+                         {'unread_count': 0, 'unread_personal_count': 1})
+        self.assertEqual(self.client.get(count_url, headers=self.headers('bob')).json[
+            'unread_personal_count'], 0)
+        self.assertEqual([row['type'] for row in nearby('charlie')], ['new_note'])
+
+        note_url = f"/gifts/{gift.json['id']}/read"
+        for name in ('alice', 'charlie'):
+            self.assertEqual(self.client.post(note_url, headers=self.headers(name)).status_code, 200)
+            self.assertEqual(nearby(name), [])
+        self.assertEqual(self.client.post(f"/messages/{message.json['id']}/read",
+                                         headers=self.headers('alice')).status_code, 204)
+        self.assertEqual(self.client.get(count_url, headers=self.headers('alice')).json[
+            'unread_personal_count'], 0)
+
     def test_cleanup_message_user_and_tree(self):
         self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor')
         message = self.message('visitor').json
@@ -125,6 +230,24 @@ class NotificationTests(unittest.TestCase):
             db.session.delete(db.session.get(Tree, self.trees[0]))
             db.session.commit()
             self.assertEqual(Notification.query.count(), 0)
+
+    def test_community_alert_cleanup_does_not_remove_other_recipients(self):
+        for name in ('alice', 'bob', 'charlie'):
+            self.join_quietly(name)
+        tree_id = self.trees[0]
+        gift = self.client.post(f'/trees/{tree_id}/gifts',
+                                json={'tier': 'words', 'note': 'Hello under the tree'},
+                                headers=self.headers('alice'))
+        self.assertEqual(gift.status_code, 201)
+        with app.app_context():
+            db.session.delete(db.session.get(User, self.ids['bob']))
+            db.session.commit()
+            remaining = NoteNotification.query.filter_by(gift_id=gift.json['id']).one()
+            self.assertEqual(remaining.user_id, self.ids['charlie'])
+
+            db.session.delete(db.session.get(Gift, gift.json['id']))
+            db.session.commit()
+            self.assertEqual(NoteNotification.query.count(), 0)
 
     def test_admin_and_constraints(self):
         self.adopt('alice'); self.adopt('bob')

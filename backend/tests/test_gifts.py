@@ -7,7 +7,7 @@ from test_support import assert_test_database
 
 from app import app
 from auth import issue_token
-from db import Claim, Gift, Message, NoteRead, Notification, Tree, User, db
+from db import Claim, Gift, Message, NoteNotification, NoteRead, Notification, Tree, User, db
 from gifts import normalize_code
 
 
@@ -16,7 +16,7 @@ class GiftTests(unittest.TestCase):
         app.config["TESTING"] = True
         with app.app_context():
             assert_test_database(db)
-            for model in (NoteRead, Claim, Gift, Notification, Message, Tree, User):
+            for model in (NoteNotification, NoteRead, Claim, Gift, Notification, Message, Tree, User):
                 db.session.query(model).delete()
             db.session.commit()
             tree = Tree(tree_code="gift-tree")

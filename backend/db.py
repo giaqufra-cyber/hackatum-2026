@@ -64,6 +64,7 @@ class User(db.Model):
     gifts = db.relationship("Gift", back_populates="author")
     claims = db.relationship("Claim", back_populates="user")
     note_reads = db.relationship("NoteRead", back_populates="user", cascade="all, delete-orphan")
+    note_notifications = db.relationship("NoteNotification", cascade="all, delete-orphan")
 
     notifications = db.relationship("Notification", foreign_keys="Notification.user_id", back_populates="recipient", cascade="all, delete-orphan")
     acted_notifications = db.relationship("Notification", foreign_keys="Notification.actor_id", back_populates="actor", cascade="all, delete-orphan")
@@ -266,6 +267,8 @@ class Gift(db.Model):
     claim = db.relationship("Claim", back_populates="gift", uselist=False,
                             cascade="all, delete-orphan")
     reads = db.relationship("NoteRead", back_populates="gift", cascade="all, delete-orphan")
+    notifications = db.relationship("NoteNotification", back_populates="gift",
+                                    cascade="all, delete-orphan")
 
     def read_by(self, user):
         return user is not None and any(r.user_id == user.id for r in self.reads)
@@ -351,6 +354,28 @@ class Claim(db.Model):
         return data
 
 
+class NoteNotification(db.Model):
+    __tablename__ = "note_notifications"
+    __table_args__ = (db.UniqueConstraint("user_id", "gift_id", name="uq_note_notification"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    gift_id = db.Column(db.Integer, db.ForeignKey("gifts.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    is_read = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+
+    gift = db.relationship("Gift", back_populates="notifications")
+
+    def to_dict(self):
+        return {
+            "id": self.id, "type": "new_note", "tree_id": self.gift.tree_id,
+            "gift_id": self.gift_id, "is_read": self.is_read,
+            "title": "Kind words are hanging at your tree",
+            "body": "Someone left a note for your tree community.",
+            "created_at": self.gift.created_at.isoformat() + "Z",
+        }
+
+
 class Notification(db.Model):
     __tablename__ = "notifications"
     __table_args__ = (
@@ -422,7 +447,7 @@ def haversine_m(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
+    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(min(a, 1.0)))
 
 
 def trees_within(lat, lon, radius_m, query=None):

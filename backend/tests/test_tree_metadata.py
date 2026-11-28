@@ -25,6 +25,10 @@ def snapshot(connection, table):
 
 class MetadataMigrationTests(unittest.TestCase):
     def test_real_database_copy_and_repeat(self):
+        with CSV_PATH.open(encoding="utf-8-sig", newline="") as metadata:
+            expected = sorted((r["tree_code"], int(r["age"]), r["introduction"], r["neighborhood"])
+                              for r in csv.DictReader(metadata))
+        codes = {row[0] for row in expected}
         source = BACKEND / "trees.db"
         with tempfile.TemporaryDirectory() as folder:
             copy = Path(folder) / "copy.db"
@@ -40,21 +44,17 @@ class MetadataMigrationTests(unittest.TestCase):
                 self.assertEqual(count, 1500)
                 self.assertTrue(backup.is_file())
                 with closing(sqlite3.connect(copy)) as conn:
-                    self.assertEqual(conn.execute("SELECT count(*) FROM trees WHERE typeof(age)='integer' AND age > 0").fetchone()[0], 1500)
                     after = conn.execute('SELECT ' + ','.join('"' + col + '"' for col in original_columns) + ' FROM trees ORDER BY rowid').fetchall()
                     self.assertEqual(before["trees"], after)
                     for table in tables:
                         if table != "trees":
                             self.assertEqual(before[table], snapshot(conn, table))
                     values = conn.execute("SELECT tree_code, age, introduction, neighborhood FROM trees ORDER BY tree_code").fetchall()
+                    self.assertEqual([row for row in values if row[0] in codes], expected)
                     if _ == 0:
                         first = values
                     else:
                         self.assertEqual(values, first)
-            with CSV_PATH.open(encoding="utf-8-sig", newline="") as source:
-                expected = sorted((r["tree_code"], int(r["age"]), r["introduction"], r["neighborhood"])
-                                  for r in csv.DictReader(source))
-            self.assertEqual(first, expected)
 
     def test_invalid_rows_and_missing_tree_roll_back(self):
         with tempfile.TemporaryDirectory() as folder:

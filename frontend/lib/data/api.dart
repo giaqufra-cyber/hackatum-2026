@@ -59,6 +59,34 @@ class ApiAdopter {
   final String? profilePicturePath;
 }
 
+enum TreeAlertKind { personal, community, adopter }
+
+class TreeAlert {
+  const TreeAlert({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.kind,
+  });
+
+  factory TreeAlert.fromJson(Map<String, dynamic> json) => TreeAlert(
+    id: json['id'] as int,
+    title: json['title'] as String,
+    body: json['body'] as String,
+    kind: switch (json['type']) {
+      'new_message' => TreeAlertKind.personal,
+      'new_note' => TreeAlertKind.community,
+      _ => TreeAlertKind.adopter,
+    },
+  );
+
+  final int id;
+  final String title;
+  final String body;
+  final TreeAlertKind kind;
+  (TreeAlertKind, int) get key => (kind, id);
+}
+
 /// Error from the backend, with a message that can be shown to the user.
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode});
@@ -169,21 +197,50 @@ class ApiClient {
   /// `POST /messages/<id>/read` (recipient only): the message is deleted.
   Future<void> readMessage(int id) => _send('POST', '/messages/$id/read');
 
+  Future<List<TreeAlert>> nearbyTreeAlerts(
+    int treeId,
+    double lat,
+    double lon,
+  ) async {
+    final json = await _send(
+      'POST',
+      '/notifications/nearby',
+      body: {'tree_id': treeId, 'lat': lat, 'lon': lon},
+    ) as List<dynamic>;
+    return json
+        .map((row) => TreeAlert.fromJson(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> markTreeAlertsSeen(List<(TreeAlertKind, int)> alerts) => _send(
+    'POST',
+    '/notifications/nearby/seen',
+    body: {
+      'ids': [
+        for (final (kind, id) in alerts)
+          if (kind != TreeAlertKind.community) id,
+      ],
+      if (alerts.any((alert) => alert.$1 == TreeAlertKind.community))
+        'note_ids': [
+          for (final (kind, id) in alerts)
+            if (kind == TreeAlertKind.community) id,
+        ],
+    },
+  );
+
   /// Unread messages on tree [id] for you (`GET /notifications/unread-count
   /// ?tree_id=…&type=new_message`): new messages from others on the tree you
   /// adopted. Kept by the backend, so it survives app restarts.
-  Future<int> unreadMessageCount(int id) async {
+  Future<({int alerts, int personal})> unreadMessageCounts(int id) async {
     final json = await _send(
       'GET',
       '/notifications/unread-count?tree_id=$id&type=new_message',
     ) as Map<String, dynamic>;
-    return json['unread_count'] as int;
+    return (
+      alerts: json['unread_count'] as int,
+      personal: json['unread_personal_count'] as int? ?? 0,
+    );
   }
-
-  /// Marks the messages on tree [id] read for you (`POST /notifications/
-  /// read-all?tree_id=…&type=new_message`).
-  Future<void> markMessagesRead(int id) =>
-      _send('POST', '/notifications/read-all?tree_id=$id&type=new_message');
 
   /// `DELETE /messages/<id>` (own messages, or any as admin).
   Future<void> deleteMessage(int id) => _send('DELETE', '/messages/$id');

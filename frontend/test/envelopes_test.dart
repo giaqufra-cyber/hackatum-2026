@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/data/api.dart';
+import 'package:frontend/data/auth.dart';
 import 'package:frontend/data/data_trees.dart';
 import 'package:frontend/data/store.dart';
+import 'package:frontend/screens/tree_profile_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -20,6 +24,88 @@ Map<String, dynamic> _message(int id) => {
 };
 
 void main() {
+  testWidgets('My tree shows personal unread messages after alert delivery', (
+    tester,
+  ) async {
+    var unread = 2;
+    Completer<void>? deferCount;
+    final api = ApiClient(
+      client: MockClient((request) async {
+        if (request.url.path == '/messages/2/read') {
+          unread--;
+          return http.Response('', 204);
+        }
+        if (request.url.path == '/notifications/unread-count') {
+          final count = unread;
+          final deferred = deferCount;
+          deferCount = null;
+          await deferred?.future;
+          return http.Response(
+            jsonEncode({'unread_count': 0, 'unread_personal_count': count}),
+            200,
+          );
+        }
+        return switch (request.url.path) {
+          '/trees/5' => http.Response(
+            '{"id":5,"latitude":48.1,"longitude":11.5}',
+            200,
+          ),
+          '/trees/5/messages' => http.Response(
+            jsonEncode([for (var i = 1; i <= unread; i++) _message(i)]),
+            200,
+          ),
+          '/trees/5/gifts' => http.Response('[]', 200),
+          '/trees/5/adopters' => http.Response('[]', 200),
+          _ => http.Response('', 404),
+        };
+      }),
+    )..token = 'demo';
+    final store = RatschStore(remote: DataTreeStore(api));
+    final auth = AuthStore(api: api, persist: false)..continueAsGuest();
+    await store.syncAdoption(5);
+    await store.checkAdoptedTreeMessages();
+    final treeId = store.adoptedTreeId!;
+    await tester.pumpWidget(
+      AuthScope(
+        auth: auth,
+        child: RatschScope(
+          store: store,
+          child: MaterialApp(
+            home: Scaffold(body: TreeProfileScreen(treeId: treeId)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final badgeFinder = find.ancestor(
+      of: find.byIcon(Icons.forum_outlined),
+      matching: find.byType(Badge),
+    );
+    expect(
+      find.descendant(of: badgeFinder, matching: find.text('2')),
+      findsOneWidget,
+    );
+
+    await store.loadWall(treeId);
+    final releaseOldCount = Completer<void>();
+    deferCount = releaseOldCount;
+    final oldCount = store.checkAdoptedTreeMessages();
+    await tester.pump();
+    await store.readWallPost(
+      store.wallFor(treeId).firstWhere((post) => post.backendId == 2),
+    );
+    releaseOldCount.complete();
+    await oldCount;
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: badgeFinder, matching: find.text('1')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    auth.dispose();
+    store.dispose();
+  });
+
   test('unread messages hang as up to three envelopes on the trunk', () async {
     var messages = 0;
     final requests = <Uri>[];
@@ -91,7 +177,8 @@ void main() {
   });
 
   test('the adopted tree shows its unread messages wherever you are', () async {
-    var unread = 4;
+    var unseenAlerts = 4;
+    var unreadPersonal = 4;
     final reads = <Uri>[];
     final client = MockClient((req) async {
       switch (req.url.path) {
@@ -110,10 +197,18 @@ void main() {
             'tree_id': '5',
             'type': 'new_message',
           });
-          return http.Response(jsonEncode({'unread_count': unread}), 200);
+          return http.Response(
+            jsonEncode({
+              'unread_count': unseenAlerts,
+              'unread_personal_count': unreadPersonal,
+            }),
+            200,
+          );
+        case '/messages/4/read':
+          unreadPersonal--;
+          return http.Response('', 204);
         case '/notifications/read-all':
           reads.add(req.url);
-          unread = 0;
           return http.Response(jsonEncode({'updated_count': 4}), 200);
       }
       return http.Response('', 404);
@@ -127,18 +222,19 @@ void main() {
     expect(store.inReach(store.tree(id)), isFalse);
     expect(store.newWallCount(id), 4);
     expect(store.envelopesFor(id).personal, 2);
+    expect(store.unreadPersonalMessages(id), 4);
     expect(store.wallFor(id), hasLength(4)); // loaded for the wall
 
-    // Opening the wall marks them read on the backend.
+    // Opening the wall clears its local badge without consuming nearby alerts.
     store.markWallSeen(id);
     expect(store.newWallCount(id), 0);
     await pumpEventQueue();
-    expect(reads.single.queryParameters, {
-      'tree_id': '5',
-      'type': 'new_message',
-    });
+    expect(reads, isEmpty);
+    await store.checkAdoptedTreeMessages();
+    expect(store.newWallCount(id), 0);
+    expect(store.unreadPersonalMessages(id), 4);
 
-    // A fresh app start asks the backend again: still read.
+    // The backend still has pending alerts after a fresh start.
     final restarted = RatschStore(
       simulateGps: false,
       remote: DataTreeStore(api),
@@ -146,7 +242,16 @@ void main() {
     await restarted.syncAdoption(5);
     await restarted.checkAdoptedTreeMessages();
     await pumpEventQueue();
-    expect(restarted.newWallCount(restarted.adoptedTreeId!), 0);
+    expect(restarted.newWallCount(restarted.adoptedTreeId!), 4);
+
+    // Delivering the alert leaves the counter until the recipient opens a message.
+    unseenAlerts = 0;
+    await store.checkAdoptedTreeMessages();
+    expect(store.unreadPersonalMessages(id), 4);
+    await store.readWallPost(
+      store.wallFor(id).firstWhere((post) => post.backendId == 4),
+    );
+    expect(store.unreadPersonalMessages(id), 3);
   });
 
   test('notes on the tree hang as cream envelopes, personal messages as red '
