@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 MODEL = "claude-haiku-5-5"
 MAX_MESSAGES = 40
-MAX_MESSAGE_CHARS = 500
+MAX_MESSAGE_CHARS = 500  # per message you write
+MAX_TREE_CHARS = 2000  # the tree's earlier replies are cut to this
 
 # Said in character when the model declines to answer
 REFUSAL_REPLY = "*rustles its leaves* Let's talk about something else, shall we?"
@@ -113,9 +114,14 @@ def _parse_messages(raw):
         content = m.get("content") if isinstance(m, dict) else None
         if role not in ("user", "tree") or not isinstance(content, str) or not content.strip():
             abort(400, 'Each message needs a role ("user" or "tree") and some content')
-        if len(content) > MAX_MESSAGE_CHARS:
+        content = content.strip()
+        if role == "user" and len(content) > MAX_MESSAGE_CHARS:
             abort(400, f"Messages can have at most {MAX_MESSAGE_CHARS} characters")
-        out.append({"role": "user" if role == "user" else "assistant", "content": content.strip()})
+        # The tree's own earlier replies come back with every request; a long
+        # one must not block the chat, so it is shortened instead of rejected.
+        if role == "tree":
+            content = content[:MAX_TREE_CHARS]
+        out.append({"role": "user" if role == "user" else "assistant", "content": content})
     # The conversation must start with the user and end with their new message
     while out and out[0]["role"] != "user":
         out.pop(0)

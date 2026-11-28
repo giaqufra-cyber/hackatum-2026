@@ -82,6 +82,14 @@ class TreeChatTests(unittest.TestCase):
         self.assertTrue(res.json["refused"])
         self.assertEqual(res.json["reply"], tree_chat.REFUSAL_REPLY)
 
+    def test_long_tree_reply_does_not_block_the_chat(self):
+        res = self.chat([{"role": "user", "content": "Tell me everything"},
+                         {"role": "tree", "content": "Leaves! " * 400},
+                         {"role": "user", "content": "Wow"}])
+        self.assertEqual(res.status_code, 200)
+        sent = self.fake.calls[0]["messages"][1]["content"]
+        self.assertEqual(len(sent), tree_chat.MAX_TREE_CHARS)
+
     def test_bad_requests(self):
         self.assertEqual(self.chat([]).status_code, 400)
         self.assertEqual(self.chat([{"role": "tree", "content": "Hi"}]).status_code, 400)

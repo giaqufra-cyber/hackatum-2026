@@ -354,7 +354,7 @@ Talk to the tree you adopted (other trees answer `403`). The reply is written by
 
 | Field | Description |
 |-------|-------------|
-| `messages` | The conversation so far, oldest first; `role` is `user` or `tree`. The last message must be from the user. Each message has at most 500 characters; only the last 40 are used |
+| `messages` | The conversation so far, oldest first; `role` is `user` or `tree`. The last message must be from the user. Your messages can have at most 500 characters (the tree's earlier replies are shortened to 2000 instead); only the last 40 are used |
 | `tree_name` | Optional: the name the app shows for the tree |
 | `weather` | Optional: the current weather, so the tree can talk about it |
 
