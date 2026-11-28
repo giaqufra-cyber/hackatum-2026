@@ -5,7 +5,7 @@
 
 <div class="card">
   <form method="get" class="row">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search tree code or species" size="32">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search code, species or neighborhood" size="36">
     <button>Search</button>
     {% if q %}<a href="{{ url_for('admin.trees') }}">Clear</a>{% endif %}
     <span class="muted">{{ "{:,}".format(page.total) }} trees</span>
@@ -15,7 +15,7 @@
 <div class="card">
   <table>
     <tr>
-      <th>ID</th><th>Tree code</th><th>Species</th><th class="num">Height (m)</th><th class="num">DBH (m)</th>
+      <th>ID</th><th>Tree code</th><th>Species</th><th>Age (estimated)</th><th>Neighborhood</th><th class="num">Height (m)</th><th class="num">DBH (m)</th>
       <th class="num">Lat</th><th class="num">Lon</th><th>Model</th><th>Owner</th>
     </tr>
     {% for t in page.items %}
@@ -23,6 +23,8 @@
       <td><a href="{{ url_for('admin.tree_detail', tree_id=t.id) }}">{{ t.id }}</a></td>
       <td>{{ t.tree_code or '' }}</td>
       <td>{{ t.type or '' }}</td>
+      <td>{{ t.age if t.age is not none else '—' }}</td>
+      <td>{{ t.neighborhood or '—' }}</td>
       <td class="num">{{ '%.1f' % t.height if t.height is not none }}</td>
       <td class="num">{{ '%.2f' % t.dbh if t.dbh is not none }}</td>
       <td class="num">{{ '%.5f' % t.latitude if t.latitude is not none }}</td>
@@ -31,7 +33,7 @@
       <td class="muted">{{ t.owner.username if t.owner }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="9" class="muted">No trees found.</td></tr>
+    <tr><td colspan="11" class="muted">No trees found.</td></tr>
     {% endfor %}
   </table>
 </div>

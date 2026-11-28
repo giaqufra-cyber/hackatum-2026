@@ -62,6 +62,9 @@ class Tree(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     tree_code = db.Column(db.String(100), unique=True, index=True)  # dataset treeID
+    age = db.Column(db.Integer)
+    introduction = db.Column(db.Text)
+    neighborhood = db.Column(db.String(150))
     project_id = db.Column(db.String(100), index=True)
     type = db.Column(db.String(100), index=True)  # botanical name
     notes = db.Column(db.Text)
@@ -101,6 +104,9 @@ class Tree(db.Model):
         data = {
             "id": self.id,
             "tree_code": self.tree_code,
+            "age": self.age,
+            "introduction": self.introduction,
+            "neighborhood": self.neighborhood,
             "project_id": self.project_id,
             "type": self.type,
             "notes": self.notes,

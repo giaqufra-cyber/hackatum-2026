@@ -23,6 +23,9 @@
 <div class="card">
   <table>
     <tr><th>Owner</th><td>{{ tree.owner.username if tree.owner else '—' }}</td></tr>
+    <tr><th>Age (estimated)</th><td>{{ tree.age if tree.age is not none else '—' }}</td></tr>
+    <tr><th>Neighborhood (approximate)</th><td>{{ tree.neighborhood or '—' }}</td></tr>
+    <tr><th>Introduction (AI-generated)</th><td style="white-space: pre-wrap; overflow-wrap: anywhere">{{ tree.introduction or '—' }}</td></tr>
     <tr><th>Adopted by</th><td>{% for u in tree.adopters %}{{ u.username }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td></tr>
     <tr><th>Messages</th><td><a href="{{ url_for('admin.messages', tree_id=tree.id) }}">View messages for this tree</a></td></tr>
     <tr><th>Crown profile</th><td>{% if tree.crown_profile %}{{ tree.crown_profile.heights_m | length }} height slices × {{ tree.crown_profile.azimuths_deg | length }} directions{% else %}—{% endif %}</td></tr>

@@ -156,7 +156,8 @@ def trees():
     query = Tree.query.order_by(Tree.id)
     if q:
         like = f"%{q}%"
-        query = query.filter(Tree.tree_code.ilike(like) | Tree.type.ilike(like))
+        query = query.filter(Tree.tree_code.ilike(like) | Tree.type.ilike(like)
+                             | Tree.neighborhood.ilike(like))
     page = query.paginate(page=request.args.get("page", 1, type=int),
                           per_page=TREES_PER_PAGE, error_out=False)
     return render_template("admin/trees.html", page=page, q=q)
