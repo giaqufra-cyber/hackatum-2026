@@ -86,12 +86,10 @@ class _MapScreenState extends State<MapScreen>
     setState(() => _following = true);
     _shownAt = null;
     _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
-    await store.resumeGps();
-    final problem = store.gpsStatus;
-    if (!mounted || store.gpsLive || problem == null) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(problem)));
+    if (!store.gpsLive) {
+      final reason = store.gpsStatus ?? 'No GPS signal';
+      showToast(context, 'No GPS position ($reason). Showing the demo position.');
+    }
   }
 
   void _show(RatschTree t) {

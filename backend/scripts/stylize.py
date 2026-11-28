@@ -60,8 +60,9 @@ DETAIL_LEVELS = {
 }
 DEFAULT_DETAIL = "high"
 SEASONS = ("spring", "summer", "autumn", "winter")
-FESTIVAL_SEASONS = {"christmas": "winter", "easter": "spring",
-                    "oktoberfest": "autumn", "halloween": "autumn", "silvester": "winter"}
+FESTIVAL_SEASONS = {"christmas": "winter", "easter": "spring", "oktoberfest": "autumn",
+                    "halloween": "autumn", "silvester": "winter",
+                    "fasching": "winter", "sankt_martin": "autumn"}
 MODEL_MODES = (*SEASONS, *FESTIVAL_SEASONS)
 MUNICH = ZoneInfo("Europe/Berlin")
 
@@ -267,7 +268,7 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
     if mode in FESTIVAL_SEASONS:
         festival_rng = random.Random(f"{mode}-{seed}")
         _festival_tree(parts, colors, d, trunk_top, mode, festival_rng)
-        if layout == "conifer_tiers" and not bare and mode in {"christmas", "oktoberfest", "silvester"}:
+        if layout == "conifer_tiers" and not bare:
             _festival_conifer(parts, colors, d, q, mode, festival_rng)
         elif mode == "christmas" and clumps:
             _christmas_canopy(parts, colors, clumps, d, festival_rng)
@@ -564,6 +565,8 @@ def _ground(parts, colors, d, q, rng, mode):
     segments, rings = q["ground_segments"], q["ground_rings"]
     season = base_season(mode)
     winter = season == "winter"
+    if mode == "halloween":
+        colors.update(grass="#665468", grass_light="#826779", dirt="#453641")
     surface, contrast = ("ground_snow", "ground_snow_shadow") if winter else ("grass", "grass_light")
     for name in (surface, contrast, "dirt"):
         parts.setdefault(name, [])
@@ -600,7 +603,7 @@ def _ground(parts, colors, d, q, rng, mode):
             parts["dirt"].append(_facing(tri, (out[0], 0, out[2])))
         parts["dirt"].append(_facing(((0, -thickness, 0), bottom[k], bottom[k1]), (0, -1, 0)))
 
-    if winter or season == "spring" or mode in {"halloween", "oktoberfest"}:
+    if winter or season == "spring" or mode in FESTIVAL_SEASONS:
         # Scatter decorations on the actual terrain, away from the trunk and rim.
         centroids = (tuple(sum(axis) / 3 for axis in zip(*tri)) for tri in tris)
         spots = [point for point in centroids if 0.34 * size < math.hypot(point[0], point[2]) < 0.78 * size]
@@ -610,6 +613,7 @@ def _ground(parts, colors, d, q, rng, mode):
         elif season == "spring":
             _spring_ground_flowers(parts, colors, spots, size, rng)
         _festival_ground(parts, colors, spots, size, mode, rng)
+        _festival_scene(parts, colors, tris, size, mode, rng)
     else:
         _ground_flowers(parts, colors, size, bump, rng)
 
@@ -672,12 +676,97 @@ FESTIVAL_PALETTES = {
     "oktoberfest": ("#246bbc", "#fffaf0"),
     "halloween": ("#eb7424", "#ffa330", "#ce4c2e"),
     "silvester": ("#ffd063", "#eaf1ff", "#f6ad53"),
+    "fasching": ("#a64fe0", "#e74486", "#159db4", "#ffce4c"),
+    "sankt_martin": ("#ffbb59", "#fc765d", "#a4d7ff", "#ffe499"),
 }
+
+FESTIVAL_GLOW = {"halloween_faces": 0.65, "sankt_martin_lantern_paper": 0.5,
+                 "sankt_martin_lantern_stars": 0.7, "sankt_martin_ground_paper": 0.5,
+                 "sankt_martin_ground_stars": 0.7}
 
 
 def _paint(parts, colors, name, color, triangles):
     colors[name] = color
     parts.setdefault(name, []).extend(triangles)
+
+
+def _ornament_plane(center, outward, size):
+    """Return a projection from ornament coordinates into its vertical plane."""
+    x, y, z = center
+    ox, _, oz = outward
+
+    def point(side, up, depth=0):
+        return (x + (oz * side + ox * depth) * size, y + up * size,
+                z + (-ox * side + oz * depth) * size)
+
+    return point
+
+
+def _two_sided(triangles, outward):
+    front = [_facing(tri, outward) for tri in triangles]
+    return front + [tri[::-1] for tri in front]
+
+
+def _bat(parts, colors, center, outward, size):
+    point = _ornament_plane(center, outward, size)
+    wings = []
+    for side in (-1, 1):
+        shoulder = point(side * 0.18, 0.13)
+        outline = [point(side * x, y) for x, y in
+                   ((0.39, 0.53), (0.96, 0.45), (1.29, 0.12), (0.88, 0.11),
+                    (0.73, -0.12), (0.51, 0.02), (0.31, -0.27), (0.16, -0.23))]
+        wings.extend((shoulder, a, b) for a, b in zip(outline, outline[1:]))
+    head = [(point(-0.19, 0.16), point(-0.20, 0.53), point(0, 0.28)),
+            (point(0.19, 0.16), point(0, 0.28), point(0.20, 0.53))]
+    body = _octahedron(center, (size * 0.20, size * 0.39, size * 0.20))
+    _paint(parts, colors, "halloween_bats", "#38283f", _two_sided(wings + head, outward) + body)
+
+
+def _carnival_mask(parts, colors, center, outward, size, prefix="fasching"):
+    point = _ornament_plane(center, outward, size)
+    mask, trim, feathers = [], [], []
+    for side in (-1, 1):
+        angles = [math.tau * i / 10 for i in range(10)]
+
+        def rim(rx, ry, depth):
+            return [point(side * (0.52 + rx * math.cos(a)),
+                          ry * math.sin(a) + 0.12 * math.cos(a), depth) for a in angles]
+
+        inner, gold, outer = rim(0.26, 0.16, 0.035), rim(0.32, 0.22, 0.035), rim(0.53, 0.38, 0)
+        for i in range(len(angles)):
+            j = (i + 1) % len(angles)
+            trim.extend(((inner[i], inner[j], gold[j]), (inner[i], gold[j], gold[i])))
+            mask.extend(((gold[i], gold[j], outer[j]), (gold[i], outer[j], outer[i])))
+        feathers.extend([
+            (point(side * 0.58, 0.23), point(side * 0.64, 0.87), point(side * 0.95, 0.36)),
+            (point(side * 0.83, 0.27), point(side * 1.22, 0.72), point(side * 1.12, 0.24)),
+        ])
+    mask.extend(((point(-0.14, 0.06), point(0.14, 0.06), point(0.10, -0.16)),
+                 (point(-0.14, 0.06), point(0.10, -0.16), point(-0.10, -0.16))))
+    _paint(parts, colors, f"{prefix}_gold_trim", "#ffce4c", _two_sided(trim, outward))
+    _paint(parts, colors, f"{prefix}_feathers", "#18b1b7", _two_sided(feathers, outward))
+    return _two_sided(mask, outward)
+
+
+def _lantern(parts, colors, center, outward, size, rim_color, prefix="sankt_martin_lantern"):
+    """Glowing paper, colored rims, and a wire handle."""
+    x, y, z = center
+    body = [(y - size * 0.64, size * 0.57), (y - size * 0.39, size * 0.71),
+            (y + size * 0.45, size * 0.71), (y + size * 0.67, size * 0.57)]
+    _paint(parts, colors, f"{prefix}_paper", "#ffc889", _revolve(body, 8, center))
+    rims = []
+    for lift in (-0.64, 0.67):
+        rims.extend(_revolve([(y + size * (lift - 0.075), size * 0.62),
+                              (y + size * (lift + 0.075), size * 0.62)], 8, center))
+    _paint(parts, colors, f"{prefix}_rim_{rim_color[1:]}", rim_color, rims)
+    point = _ornament_plane(center, outward, size)
+    handle = [point(0.51 * math.cos(a), 0.69 + 0.69 * math.sin(a))
+              for a in (i * math.pi / 8 for i in range(9))]
+    wire = [tri for a, b in zip(handle, handle[1:]) for tri in _tube(a, b, size * 0.048, size * 0.048, 5)]
+    _paint(parts, colors, f"{prefix}_wire", "#685442", wire)
+    stars = _festive_star(point(0, 0.03, 0.72), outward, size * 0.37)
+    stars += _festive_star(point(0, 0.03, -0.72), tuple(-v for v in outward), size * 0.37)
+    _paint(parts, colors, f"{prefix}_stars", "#fff3b8", stars)
 
 
 def _festival_tree(parts, colors, d, trunk_top, mode, rng):
@@ -693,12 +782,13 @@ def _festival_tree(parts, colors, d, trunk_top, mode, rng):
         taper = (y - 0.04 * height) / (trunk_top - 0.04 * height)
         distance = radius * (1 - 0.45 * taper) + size * 0.13
         points.append((distance * math.cos(angle), y, distance * math.sin(angle)))
-    cord_color = "#fff1ca" if mode == "oktoberfest" else "#b99554"
+    cord_color = {"oktoberfest": "#fff1ca", "halloween": "#43304e",
+                  "fasching": "#ee4889", "sankt_martin": "#654c3f"}.get(mode, "#b99554")
     cord = []
     for start, end in zip(points, points[1:]):
         cord.extend(_tube(start, end, size * 0.10, size * 0.10, 4))
     palette = FESTIVAL_PALETTES[mode]
-    spacing = 8 if mode == "oktoberfest" else 4
+    spacing = 8 if mode in {"oktoberfest", "fasching", "sankt_martin"} else 4
     for i, (x, y, z) in enumerate(points[2::spacing]):
         outward = _normalize((x, 0, z))
         color_index = i % len(palette)
@@ -706,23 +796,27 @@ def _festival_tree(parts, colors, d, trunk_top, mode, rng):
         if mode == "oktoberfest":
             _oktoberfest_banner(parts, colors, (x, y, z), outward, size * 2.1)
             continue
+        scale = size * rng.uniform(0.7, 1.0)
+        center = (x + outward[0] * scale * 0.7, y - scale, z + outward[2] * scale * 0.7)
+        hanger_end = (center[0], center[1] + scale * 0.55, center[2])
+        cord.extend(_tube((x, y, z), hanger_end, size * 0.065, size * 0.045, 4))
+        if mode == "easter":
+            triangles = _decorated_egg(parts, colors, center, scale, i)
+        elif mode == "halloween":
+            if i % 2:
+                _bat(parts, colors, center, outward, scale * 1.65)
+                continue
+            triangles = _pumpkin(parts, colors, center, outward, scale, rng)
+        elif mode == "silvester":
+            triangles = _festive_star(center, outward, scale * 1.12, i * math.pi / 10)
+        elif mode == "fasching":
+            triangles = _carnival_mask(parts, colors, center, outward, scale * 1.45)
+        elif mode == "sankt_martin":
+            lantern = (center[0], y - scale * 1.1, center[2])
+            _lantern(parts, colors, lantern, outward, scale, palette[color_index])
+            continue
         else:
-            scale = size * rng.uniform(0.7, 1.0)
-            center = (x + outward[0] * scale * 0.7, y - scale,
-                      z + outward[2] * scale * 0.7)
-            hanger_end = (center[0], center[1] + scale * 0.55, center[2])
-            cord.extend(_tube((x, y, z), hanger_end, size * 0.065, size * 0.045, 4))
-            if mode == "easter":
-                triangles = _egg(center, scale)
-                _paint(parts, colors, "easter_egg_band", "#fff6dc",
-                       _revolve([(center[1] - scale * 0.22, scale * 0.81),
-                                 (center[1] + scale * 0.03, scale * 0.81)], 10, center))
-            elif mode == "halloween":
-                triangles = _pumpkin(parts, colors, center, outward, scale, rng)
-            elif mode == "silvester":
-                triangles = _festive_star(center, outward, scale * 1.12, i * math.pi / 10)
-            else:
-                triangles = _clump(center, (scale * 0.72,) * 3, rng, 1)
+            triangles = _clump(center, (scale * 0.72,) * 3, rng, 1)
         _paint(parts, colors, name, palette[color_index], triangles)
     _paint(parts, colors, f"{mode}_cord", cord_color, cord)
 
@@ -762,7 +856,7 @@ def _festival_conifer(parts, colors, d, q, mode, rng):
     half_face = math.pi / q["cone_sides"]
     palette = FESTIVAL_PALETTES[mode]
     phase = rng.uniform(0, math.tau)
-    count = 6 if mode == "oktoberfest" else 12
+    count = 12 if mode in {"christmas", "silvester"} else 6
     for i in range(count):
         angle = phase + i * math.tau / count
         outward = (math.cos(angle), 0, math.sin(angle))
@@ -778,9 +872,22 @@ def _festival_conifer(parts, colors, d, q, mode, rng):
                   anchor[2] + outward[2] * size)
         hanger = _tube(anchor, center, size * 0.09, size * 0.055, 4)
         _paint(parts, colors, f"{mode}_canopy_hangers", "#ceaa58", hanger)
-        mesh = (_festive_star(center, outward, size, i * math.pi / 10) if mode == "silvester"
-                else _clump(center, (size * 0.78,) * 3, rng, 1))
         color = i % len(palette)
+        if mode == "halloween":
+            _bat(parts, colors, center, outward, size * 1.35)
+            continue
+        if mode == "sankt_martin":
+            lantern_center = (center[0], center[1] - size, center[2])
+            _lantern(parts, colors, lantern_center, outward, size, palette[color])
+            continue
+        if mode == "silvester":
+            mesh = _festive_star(center, outward, size, i * math.pi / 10)
+        elif mode == "easter":
+            mesh = _decorated_egg(parts, colors, center, size, i)
+        elif mode == "fasching":
+            mesh = _carnival_mask(parts, colors, center, outward, size * 1.2)
+        else:
+            mesh = _clump(center, (size * 0.78,) * 3, rng, 1)
         _paint(parts, colors, f"{mode}_canopy_{color}", palette[color], mesh)
 
 
@@ -821,6 +928,20 @@ def _egg(center, size):
     return _revolve([(y + height * size, radius * size) for height, radius in profile], 10, center)
 
 
+def _decorated_egg(parts, colors, center, size, index):
+    x, y, z = center
+    _paint(parts, colors, "easter_egg_band", "#fff6dc",
+           _revolve([(y - size * 0.2, size * 0.82), (y + size * 0.02, size * 0.78)], 10, center))
+    dots = []
+    for step in range(5):
+        angle = index + step * math.tau / 5
+        dot = (x + math.cos(angle) * size * 0.66, y + size * 0.34,
+               z + math.sin(angle) * size * 0.66)
+        dots.extend(_octahedron(dot, (size * 0.105,) * 3))
+    _paint(parts, colors, "easter_egg_dots", "#fff2b6", dots)
+    return _egg(center, size)
+
+
 def _pumpkin(parts, colors, center, outward, size, rng):
     x, y, z = center
     ox, _, oz = outward
@@ -839,33 +960,38 @@ def _pumpkin(parts, colors, center, outward, size, rng):
                              face_point(side, 0.36, 0.96)), outward))
     mouth = _facing((face_point(-0.38, -0.13, 0.96), face_point(0.38, -0.13, 0.96),
                      face_point(0, -0.38, 0.96)), outward)
-    _paint(parts, colors, "halloween_faces", "#4a2234", [*eyes, mouth])
+    # A dark inset border frames the bright openings.
+    face_triangles = [*eyes, mouth]
+    border = [tuple((v[0] + ox * size * 0.012, v[1], v[2] + oz * size * 0.012)
+                    for v in tri) for tri in face_triangles]
+    glow = []
+    for tri in border:
+        center_point = tuple(sum(axis) / 3 for axis in zip(*tri))
+        glow.append(tuple((p[0] * 0.72 + center_point[0] * 0.28 + ox * size * 0.008,
+                           p[1] * 0.72 + center_point[1] * 0.28,
+                           p[2] * 0.72 + center_point[2] * 0.28 + oz * size * 0.008)
+                          for p in tri))
+    _paint(parts, colors, "halloween_face_outline", "#4a2234", border)
+    _paint(parts, colors, "halloween_faces", "#ffd455", glow)
     return _clump(center, (size, size * 0.75, size), rng, 1)
 
 
 def _festival_ground(parts, colors, spots, size, mode, rng):
-    if mode in {"oktoberfest", "silvester"}:
-        _festival_ground_showpieces(parts, colors, spots, size, mode, rng)
+    if mode == "silvester":
+        _silvester_ground(parts, colors, spots, size, rng)
         return
-    if mode not in {"christmas", "easter", "halloween"}:
+    if mode != "christmas":
         return
     for i, (x, y, z) in enumerate(rng.sample(spots, min(4, len(spots)))):
         scale = size * rng.uniform(0.09, 0.14)
-        center = (x, y + scale * 0.73, z)
-        if mode == "christmas":
-            triangles = _gift(parts, colors, (x, y, z), scale)
-        elif mode == "easter":
-            triangles = _egg(center, scale)
-        else:
-            triangles = _pumpkin(parts, colors, center, _normalize((x, 0, z)), scale, rng)
+        triangles = _gift(parts, colors, (x, y, z), scale)
         palette = FESTIVAL_PALETTES[mode]
         _paint(parts, colors, f"{mode}_ground_{i}", palette[i % len(palette)], triangles)
 
 
-def _festival_ground_showpieces(parts, colors, spots, size, mode, rng):
+def _silvester_ground(parts, colors, spots, size, rng):
     placements = []
-    if mode == "silvester":
-        spots = [point for point in spots if math.hypot(point[0], point[2]) > 0.59 * size]
+    spots = [point for point in spots if math.hypot(point[0], point[2]) > 0.59 * size]
     for point in rng.sample(spots, len(spots)):
         if all(math.hypot(point[0] - x, point[2] - z) > 0.31 * size for x, _, z in placements):
             placements.append(point)
@@ -873,10 +999,168 @@ def _festival_ground_showpieces(parts, colors, spots, size, mode, rng):
             break
     for i, (x, y, z) in enumerate(placements):
         scale = size * rng.uniform(0.11, 0.15)
-        if mode == "oktoberfest":
-            _pretzel(parts, colors, (x, y, z), scale, rng.uniform(0, math.tau))
-        else:
-            _silvester_sparkler(parts, colors, (x, y, z), scale, i)
+        _silvester_sparkler(parts, colors, (x, y, z), scale, i)
+
+
+def _festival_scene(parts, colors, terrain, size, mode, rng):
+    """Place a focal prop and companion decorations on the ground tile."""
+    scene = {"oktoberfest": _biergarten, "easter": _easter_meadow, "halloween": _halloween_patch,
+             "fasching": _carnival_ground, "sankt_martin": _lantern_walk}.get(mode)
+    if scene is None:
+        return
+
+    turn = rng.uniform(-0.22, 0.22)
+    cos_turn, sin_turn = math.cos(turn), math.sin(turn)
+
+    def position(side, front):
+        x = size * (side * cos_turn + front * sin_turn)
+        z = size * (front * cos_turn - side * sin_turn)
+        return x, _terrain_height(terrain, x, z), z
+
+    scene(parts, colors, position, size, rng)
+
+
+def _terrain_height(terrain, x, z):
+    for (ax, ay, az), (bx, by, bz), (cx, cy, cz) in terrain:
+        det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+        if abs(det) < 1e-9:
+            continue
+        a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det
+        b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det
+        c = 1 - a - b
+        if min(a, b, c) >= -1e-8:
+            return a * ay + b * by + c * cy
+    return 0
+
+
+def _biergarten(parts, colors, position, size, rng):
+    x, y, z = position(0, 0.54)
+    y -= 0.025 * size  # Seat the legs into the uneven tile.
+    plank_color = "#b86c36"
+    iron_color = "#28483f"
+    for offset, height, width in ((0, 0.19, 0.085), (-0.16, 0.10, 0.035), (0.16, 0.10, 0.035)):
+        bench_z = z + offset * size
+        plank = _box((x, y + height * size, bench_z), (0.29 * size, 0.014 * size, width * size))
+        _paint(parts, colors, "oktoberfest_ground_wood", plank_color, plank)
+        for side in (-0.21, 0.21):
+            leg = _box((x + side * size, y + height * size / 2, bench_z),
+                       (0.024 * size, height * size / 2, width * size * 0.77))
+            _paint(parts, colors, "oktoberfest_ground_iron", iron_color, leg)
+
+    tabletop = y + 0.204 * size
+    _paint(parts, colors, "oktoberfest_ground_table_runner", "#246bbc",
+           _box((x, tabletop, z), (0.064 * size, 0.003 * size, 0.085 * size)))
+    for offset in (-0.20, 0, 0.20):
+        coaster = _box((x + offset * size, tabletop + 0.004 * size, z),
+                       (0.046 * size, 0.004 * size, 0.046 * size))
+        _paint(parts, colors, "oktoberfest_ground_ceramic", "#fffaf0", coaster)
+    _beer_stein(parts, colors, (x - 0.20 * size, tabletop + 0.008 * size, z), 0.049 * size, -1, rng)
+    _beer_stein(parts, colors, (x + 0.20 * size, tabletop + 0.008 * size, z), 0.049 * size, 1, rng)
+    _pretzel(parts, colors, (x, tabletop + 0.007 * size, z), 0.049 * size, rng.uniform(-0.4, 0.4))
+
+
+def _beer_stein(parts, colors, foot, size, side, rng):
+    x, y, z = foot
+    profile = [(y, size * 0.81), (y + size * 0.18, size * 0.90),
+               (y + size * 1.65, size * 0.98), (y + size * 1.74, size)]
+    _paint(parts, colors, "oktoberfest_ground_beer", "#dd8b23", _revolve(profile, 12, foot))
+    _paint(parts, colors, "oktoberfest_ground_foam", "#fff3d8",
+           _clump((x, y + size * 1.80, z), (size * 1.02, size * 0.33, size * 1.02), rng, 1))
+    handle = [(x + side * size * dx, y + size * dy, z)
+              for dx, dy in ((0.86, 1.40), (1.42, 1.40), (1.63, 1.16),
+                             (1.60, 0.71), (1.34, 0.50), (0.88, 0.50))]
+    glass = _revolve([(y, size * 0.86), (y + size * 0.16, size * 0.92)], 12, foot)
+    glass += [tri for start, end in zip(handle, handle[1:])
+              for tri in _tube(start, end, size * 0.14, size * 0.14, 6)]
+    _paint(parts, colors, "oktoberfest_ground_glass_rims", "#f7c878", glass)
+
+
+def _easter_meadow(parts, colors, position, size, rng):
+    x, y, z = position(0.26, 0.54)
+    unit = 0.12 * size
+    basket = _revolve([(y - 0.10 * unit, 0.90 * unit), (y + 0.40 * unit, 1.25 * unit),
+                       (y + 0.44 * unit, 1.24 * unit)], 14, (x, y, z))
+    _paint(parts, colors, "easter_ground_basket", "#b3814c", basket)
+    handle = [(x + unit * 1.15 * math.cos(angle), y + unit * (0.4 + 1.5 * math.sin(angle)), z)
+              for angle in (i * math.pi / 12 for i in range(13))]
+    wicker = [tri for start, end in zip(handle, handle[1:])
+              for tri in _tube(start, end, unit * 0.095, unit * 0.095, 5)]
+    _paint(parts, colors, "easter_ground_wicker", "#e0b778", wicker)
+    for index, (dx, dz, lift) in enumerate(((-0.48, 0.14, 0.69), (0.41, 0.24, 0.70), (0, -0.46, 0.84))):
+        center = (x + dx * unit, y + lift * unit, z + dz * unit)
+        triangles = _decorated_egg(parts, colors, center, unit * 0.51, index)
+        _paint(parts, colors, f"easter_ground_{index}", FESTIVAL_PALETTES["easter"][index], triangles)
+    _easter_bunny(parts, colors, position(-0.29, 0.52), size * 0.095, rng)
+
+
+def _easter_bunny(parts, colors, foot, size, rng):
+    x, y, z = foot
+
+    def tuft(px, py, pz, rx, ry, rz):
+        return _clump((x + px * size, y + py * size, z + pz * size),
+                      (rx * size, ry * size, rz * size), rng, 1)
+
+    fur = tuft(0, 0.72, 0, 0.60, 0.74, 0.52) + tuft(0, 1.49, 0.19, 0.48, 0.44, 0.43)
+    fur += tuft(0, 0.44, -0.52, 0.28, 0.27, 0.27)
+    inner_ears = []
+    eyes = []
+    for side in (-1, 1):
+        fur += tuft(side * 0.27, 0.19, 0.34, 0.29, 0.19, 0.37)
+        fur += tuft(side * 0.28, 2.08, 0.15, 0.19, 0.57, 0.18)
+        inner_ears += tuft(side * 0.28, 2.12, 0.29, 0.103, 0.38, 0.06)
+        eyes += tuft(side * 0.21, 1.56, 0.56, 0.082, 0.088, 0.06)
+    _paint(parts, colors, "easter_ground_bunny", "#f0dbc0", fur)
+    _paint(parts, colors, "easter_ground_bunny_pink", "#e895a2",
+           inner_ears + tuft(0, 1.39, 0.63, 0.10, 0.08, 0.065))
+    _paint(parts, colors, "easter_ground_bunny_eyes", "#4c363c", eyes)
+
+
+def _halloween_patch(parts, colors, position, size, rng):
+    for side, front, scale in ((-0.36, 0.52, 0.115), (0.28, 0.60, 0.145)):
+        x, y, z = position(side, front)
+        unit = scale * size
+        stone = _box((x, y + 0.55 * unit, z), (0.59 * unit, 0.62 * unit, 0.19 * unit))
+        stone += _clump((x, y + 1.12 * unit, z), (0.59 * unit, 0.42 * unit, 0.19 * unit), rng, 1)
+        _paint(parts, colors, "halloween_ground_headstones", "#767186", stone)
+        cross = _box((x, y + 0.78 * unit, z + 0.20 * unit), (0.067 * unit, 0.34 * unit, 0.023 * unit))
+        cross += _box((x, y + 0.87 * unit, z + 0.204 * unit),
+                      (0.25 * unit, 0.068 * unit, 0.023 * unit))
+        _paint(parts, colors, "halloween_ground_carvings", "#3d344b", cross)
+    for i, (side, front, scale) in enumerate(((0, 0.69, 0.15), (-0.22, 0.66, 0.085), (0.47, 0.43, 0.10))):
+        x, y, z = position(side, front)
+        unit = scale * size
+        face = _normalize((side * 0.7, 0, 1))
+        lantern = _pumpkin(parts, colors, (x, y + unit * 0.69, z), face, unit, rng)
+        _paint(parts, colors, f"halloween_ground_{i}", FESTIVAL_PALETTES["halloween"][i], lantern)
+
+
+def _carnival_ground(parts, colors, position, size, rng):
+    for i, (side, front) in enumerate(((-0.35, 0.54), (0.36, 0.57))):
+        x, y, z = position(side, front)
+        center = (x, y + 0.155 * size, z)
+        _paint(parts, colors, f"fasching_ground_mask_{i}", FESTIVAL_PALETTES["fasching"][i],
+               _carnival_mask(parts, colors, center, (0, 0, 1), size * 0.13, prefix="fasching_ground"))
+        stand = _tube((x, y - 0.03 * size, z), center, size * 0.012, size * 0.011, 5)
+        _paint(parts, colors, "fasching_ground_stands", "#ac7941", stand)
+    for i in range(24):
+        x, y, z = position(rng.uniform(-0.58, 0.58), rng.uniform(0.34, 0.71))
+        chip = _octahedron((x, y + 0.010 * size, z), (0.018 * size, 0.007 * size, 0.012 * size))
+        shade = i % len(FESTIVAL_PALETTES["fasching"])
+        _paint(parts, colors, f"fasching_ground_confetti_{shade}", FESTIVAL_PALETTES["fasching"][shade], chip)
+
+
+def _lantern_walk(parts, colors, position, size, rng):
+    for i, (side, front) in enumerate(((-0.47, 0.44), (-0.23, 0.65), (0.15, 0.66), (0.43, 0.48))):
+        x, y, z = position(side, front)
+        unit = size * rng.uniform(0.076, 0.092)
+        pole_y = y + size * (0.23 + 0.034 * (i % 2))
+        center = (x, pole_y - unit * 1.38, z)
+        pole = _tube((x - unit * 0.9, y - unit * 0.2, z), (x - unit * 0.9, pole_y, z),
+                     unit * 0.10, unit * 0.085, 5)
+        pole += _tube((x - unit * 0.9, pole_y, z), (x, pole_y, z), unit * 0.085, unit * 0.085, 5)
+        _paint(parts, colors, "sankt_martin_ground_poles", "#805b40", pole)
+        _lantern(parts, colors, center, (0, 0, 1), unit, FESTIVAL_PALETTES["sankt_martin"][i],
+                 prefix="sankt_martin_ground")
 
 
 def _pretzel(parts, colors, position, size, angle):
@@ -1199,7 +1483,7 @@ def _to_glb(parts, mode, extra_nodes=()):
             "material": len(gltf["materials"]) - 1})
 
     for tris, color, name in parts:
-        add_primitive(gltf["meshes"][0], tris, color, name)
+        add_primitive(gltf["meshes"][0], tris, color, name, {"emissive": FESTIVAL_GLOW.get(name)})
 
     samplers, channels = [], []
     for spec in extra_nodes:

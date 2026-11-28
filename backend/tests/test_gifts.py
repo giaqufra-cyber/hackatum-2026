@@ -133,6 +133,25 @@ class GiftTests(unittest.TestCase):
             self.assertEqual(normalize_code(raw), "RB-ABC-DEF")
         self.assertIsNone(normalize_code("abc"))
 
+    def test_my_stats(self):
+        empty = self.client.get("/me/stats", headers=self.headers()).json
+        self.assertEqual(empty, {"gifts_given": 0, "care_actions": 0, "wall_posts": 0})
+
+        self.give()
+        self.give(anonymous=True)
+        self.give(tier="time", care="water", has_photo=True)
+        self.give(tier="time", report="fullBin")
+        self.give(user="bob")
+        with app.app_context():
+            alice = User.query.filter_by(username="alice").one()
+            alice.adopted_tree_id = self.tree_id
+            db.session.commit()
+        self.client.post(f"/trees/{self.tree_id}/messages", json={"content": "Servus"},
+                         headers=self.headers())
+
+        stats = self.client.get("/me/stats", headers=self.headers()).json
+        self.assertEqual(stats, {"gifts_given": 4, "care_actions": 1, "wall_posts": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

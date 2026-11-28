@@ -72,14 +72,7 @@ class ProfileCard extends StatelessWidget {
     final user = auth.user;
     final name = user?.username ?? 'Guest';
 
-    final myGifts = [
-      for (final t in store.trees)
-        ...store.giftsFor(t.id).where((g) => g.author == store.me),
-    ];
-    final myPosts = [
-      for (final t in store.trees)
-        ...store.wallFor(t.id).where((p) => p.author == store.me),
-    ];
+    final stats = store.myStats;
     final tree = store.adoptedTree;
 
     return Container(
@@ -106,7 +99,12 @@ class ProfileCard extends StatelessWidget {
                   ),
                   child: user == null
                       ? const Avatar('Anonymous', size: 58)
-                      : _UserAvatar(name, size: 58),
+                      : Avatar(
+                          name,
+                          size: 58,
+                          profilePicturePath: user.profilePicturePath,
+                          backgroundColor: RatschColors.leaf,
+                        ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -202,12 +200,9 @@ class ProfileCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
             child: Row(
               children: [
-                _Stat(value: myGifts.length, label: 'Gifts given'),
-                _Stat(
-                  value: myGifts.where((g) => g.isCare).length,
-                  label: 'Care actions',
-                ),
-                _Stat(value: myPosts.length, label: 'Wall posts'),
+                _Stat(value: stats?.giftsGiven, label: 'Gifts given'),
+                _Stat(value: stats?.careActions, label: 'Care actions'),
+                _Stat(value: stats?.wallPosts, label: 'Wall posts'),
               ],
             ),
           ),
@@ -275,7 +270,8 @@ class _Badge extends StatelessWidget {
 class _Stat extends StatelessWidget {
   const _Stat({required this.value, required this.label});
 
-  final int value;
+  /// Null while loading (shows a dash).
+  final int? value;
   final String label;
 
   @override

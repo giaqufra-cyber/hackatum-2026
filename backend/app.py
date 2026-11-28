@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import click
-from flask import Flask, Response, abort, request
+from flask import Flask, Response, abort, request, send_from_directory
 
 import admin
 import auth
@@ -15,7 +15,7 @@ import tree_chat
 import tree_memory
 import weather
 from auth import current_user
-from db import Notification, Tree, User, create_tree, db, trees_within
+from db import PROFILE_PICTURES, Notification, Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
 from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, MODEL_MODES, base_season,
                              build_stylized_glb, resolve_mode)
@@ -195,8 +195,18 @@ def unadopt_tree(tree_id):
 @app.get("/trees/<int:tree_id>/adopters")
 def tree_adopters(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
-    return [{"id": u.id, "username": u.username, "adopted_at": u.to_dict()["adopted_at"]}
+    return [{"id": u.id, "username": u.username, "adopted_at": u.to_dict()["adopted_at"],
+             "profile_picture_path": u.profile_picture_path}
             for u in sorted(tree.adopters, key=lambda u: (u.adopted_at or datetime.min, u.id))]
+
+
+@app.get("/static/profile_pictures/<filename>")
+@auth.public
+def profile_picture(filename):
+    if filename not in PROFILE_PICTURES:
+        abort(404)
+    return send_from_directory(Path(app.root_path) / "data/static/profile_pictures", filename,
+                               max_age=3600)
 
 
 @app.cli.command("import-csv")

@@ -13,6 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 db = SQLAlchemy()
 
 EARTH_RADIUS_M = 6_371_000
+PROFILE_PICTURES = tuple(f"profile_{number:02d}.jpg" for number in range(1, 11))
 
 # Numeric Tree columns that clients may set and that every response includes
 MEASUREMENT_FIELDS = (
@@ -54,8 +55,16 @@ class User(db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
 
+    @property
+    def profile_picture_path(self):
+        if self.id is None:
+            return None
+        filename = PROFILE_PICTURES[(self.id - 1) % len(PROFILE_PICTURES)]
+        return f"/static/profile_pictures/{filename}"
+
     def to_dict(self):
         return {"id": self.id, "username": self.username, "is_admin": self.is_admin,
+                "profile_picture_path": self.profile_picture_path,
                 "adopted_tree_id": self.adopted_tree_id,
                 "adopted_at": self.adopted_at.isoformat() + "Z" if self.adopted_at else None}
 
@@ -146,6 +155,7 @@ class Message(db.Model):
 
     def to_dict(self):
         return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
+                "author_profile_picture_path": self.author.profile_picture_path,
                 "author_username": self.author.username, "content": self.content,
                 "created_at": self.created_at.isoformat() + "Z"}
 
@@ -209,9 +219,11 @@ class Gift(db.Model):
         return self.author_id == user.id or (self.claim is not None and self.claim.user_id == user.id)
 
     def to_dict(self, viewer=None, include_claim=True):
+        visible_author = None if self.anonymous else self.author
         data = {
             "id": self.id, "tree_id": self.tree_id, "tier": self.tier,
-            "author_username": None if self.anonymous or self.author is None else self.author.username,
+            "author_username": visible_author.username if visible_author else None,
+            "author_profile_picture_path": visible_author.profile_picture_path if visible_author else None,
             "anonymous": self.anonymous,
             "mine": viewer is not None and self.author_id == viewer.id,
             "note": self.note if self.note_visible_to(viewer) else None,

@@ -424,7 +424,17 @@ class _Composer extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(anonymous ? 'Anonymous' : 'You', size: 30),
+              Avatar(
+                anonymous ? 'Anonymous' : 'You',
+                size: 30,
+                profilePicturePath: anonymous
+                    ? null
+                    : context
+                          .dependOnInheritedWidgetOfExactType<AuthScope>()
+                          ?.notifier
+                          ?.user
+                          ?.profilePicturePath,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
@@ -580,7 +590,11 @@ class _PostCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(post.author, size: 30),
+              Avatar(
+                post.author,
+                size: 30,
+                profilePicturePath: post.authorProfilePicturePath,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(

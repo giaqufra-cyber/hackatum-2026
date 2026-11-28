@@ -60,7 +60,11 @@ class CommunityRow extends StatelessWidget {
                               width: 2,
                             ),
                           ),
-                          child: Avatar(faces[i].name, size: _avatar - 4),
+                          child: Avatar(
+                            faces[i].name,
+                            size: _avatar - 4,
+                            profilePicturePath: faces[i].profilePicturePath,
+                          ),
                         ),
                       ),
                   ],
@@ -180,7 +184,11 @@ class _CommunitySheet extends StatelessWidget {
             for (final m in members)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Avatar(m.name, size: 36),
+                leading: Avatar(
+                  m.name,
+                  size: 36,
+                  profilePicturePath: m.profilePicturePath,
+                ),
                 title: Text(
                   m.name,
                   style: const TextStyle(fontWeight: FontWeight.w700),

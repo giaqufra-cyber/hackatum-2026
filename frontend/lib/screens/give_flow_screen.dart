@@ -12,8 +12,17 @@ import '../widgets/tree_illustration.dart';
 /// Screen 3 — Give flow: pick Words, Time or Thing → details → review &
 /// confirm → an ornament drops onto the tree.
 class GiveFlowScreen extends StatefulWidget {
-  const GiveFlowScreen({super.key, required this.treeId});
+  const GiveFlowScreen({
+    super.key,
+    required this.treeId,
+    this.payForwardShopId,
+    this.payForwardItem,
+  });
   final String treeId;
+
+  /// "Pay it forward": skip the tier choice and preselect this shop and item.
+  final String? payForwardShopId;
+  final ThingItem? payForwardItem;
 
   @override
   State<GiveFlowScreen> createState() => _GiveFlowScreenState();
@@ -47,6 +56,12 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   void initState() {
     super.initState();
     _note.addListener(() => setState(() {}));
+    if (widget.payForwardShopId != null && widget.payForwardItem != null) {
+      _tier = GiftTier.thing;
+      _step = 1;
+      _shopId = widget.payForwardShopId;
+      _item = widget.payForwardItem;
+    }
   }
 
   @override
