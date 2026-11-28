@@ -67,6 +67,10 @@ class _MapScreenState extends State<MapScreen>
   void _centreOnMe(RatschStore store) {
     store.resumeGps(); // end a demo walk: follow the real GPS again
     _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
+    if (!store.gpsLive) {
+      final reason = store.gpsStatus ?? 'No GPS signal';
+      showToast(context, 'No GPS position ($reason). Showing the demo position.');
+    }
   }
 
   void _show(RatschTree t) =>

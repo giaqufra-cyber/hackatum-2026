@@ -606,18 +606,19 @@ class RatschStore extends ChangeNotifier {
   /// Why real GPS is not used right now (null while [gpsLive]).
   String? gpsStatus = 'Waiting for GPS…';
 
-  /// A real GPS fix from the phone. Fixes outside the Munich map area are
-  /// ignored so the app keeps working with the demo position there.
+  /// A real GPS fix from the phone. Fixes outside the area the map covers
+  /// (greater Munich) are ignored so the app keeps working with the demo
+  /// position there.
   void updateGps(double lat, double lon, {double? accuracyM}) {
     final inside =
-        lat >= munichSouth &&
-        lat <= munichNorth &&
-        lon >= munichWest &&
-        lon <= munichEast;
+        lat >= regionSouth &&
+        lat <= regionNorth &&
+        lon >= regionWest &&
+        lon <= regionEast;
     if (!inside) {
-      if (gpsLive || gpsStatus != 'Outside Munich – demo position') {
+      if (gpsLive || gpsStatus != 'Outside the map area – demo position') {
         gpsLive = false;
-        gpsStatus = 'Outside Munich – demo position';
+        gpsStatus = 'Outside the map area – demo position';
         notifyListeners();
       }
       return;
@@ -652,6 +653,7 @@ class RatschStore extends ChangeNotifier {
     if (last != null) {
       updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
     } else {
+      gpsStatus = 'No GPS signal';
       notifyListeners();
     }
   }
@@ -667,8 +669,8 @@ class RatschStore extends ChangeNotifier {
   void moveUser(LatLon p) {
     final before = _wallWatch == null ? null : treesInReach.toSet();
     userLocation = LatLon(
-      p.lat.clamp(munichSouth, munichNorth),
-      p.lon.clamp(munichWest, munichEast),
+      p.lat.clamp(regionSouth, regionNorth),
+      p.lon.clamp(regionWest, regionEast),
     );
     notifyListeners();
     // Just arrived at a tree: check its wall right away, not at the next poll.
