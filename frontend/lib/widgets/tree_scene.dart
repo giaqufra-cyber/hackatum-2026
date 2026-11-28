@@ -5,9 +5,9 @@ import 'package:flutter/scheduler.dart';
 
 import '../data/weather.dart';
 
-/// Puts [child] (the 3D tree) into a little animated landscape: a sky that
-/// matches the current weather at ([lat], [lon]), a meadow behind the tree,
-/// grass blades in front of it, and rain / snow / fog / lightning on top.
+/// Stands [child] (the 3D tree) on a small round patch of grass and floats
+/// the current weather at ([lat], [lon]) above it: sun or moon, clouds, rain,
+/// snow, fog, lightning. Everything else stays transparent.
 ///
 /// Tap the weather chip to preview other weather (demo), long-press it to
 /// toggle day/night; the tap after the last kind returns to the live weather.
@@ -39,7 +39,7 @@ class _TreeSceneState extends State<TreeScene>
 
   late final Ticker _ticker;
   final _time = ValueNotifier<double>(0);
-  final _scene = _SceneSeeds(42);
+  final _seeds = _SceneSeeds(42);
 
   Weather? _live;
   bool _failed = false;
@@ -74,7 +74,10 @@ class _TreeSceneState extends State<TreeScene>
     var w = _live ?? _fallback;
     if (_demoKind != null) {
       final kind = WeatherKind.values[_demoKind!];
-      w = w.copyWith(kind: kind, intensity: kind == WeatherKind.drizzle ? 0.5 : 0.8);
+      w = w.copyWith(
+        kind: kind,
+        intensity: kind == WeatherKind.drizzle ? 0.5 : 0.8,
+      );
     }
     if (_demoDay != null) w = w.copyWith(isDay: _demoDay);
     return w;
@@ -91,22 +94,20 @@ class _TreeSceneState extends State<TreeScene>
   Widget build(BuildContext context) {
     final w = _weather;
     final demo = _demoKind != null || _demoDay != null;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
+    return ClipRect(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          CustomPaint(
-            painter: _BackPainter(w, _scene, _time),
-            isComplex: true,
+          IgnorePointer(
+            child: CustomPaint(painter: _BackPainter(w, _seeds, _time)),
           ),
           widget.child,
           IgnorePointer(
-            child: CustomPaint(painter: _FrontPainter(w, _scene, _time)),
+            child: CustomPaint(painter: _FrontPainter(w, _seeds, _time)),
           ),
           Positioned(
             left: 10,
-            top: 10,
+            top: 6,
             child: _WeatherChip(
               weather: w,
               loading: _live == null && !_failed,
@@ -119,11 +120,11 @@ class _TreeSceneState extends State<TreeScene>
           if (_live != null)
             const Positioned(
               right: 10,
-              bottom: 6,
+              bottom: 2,
               child: IgnorePointer(
                 child: Text(
                   'Weather: Open-Meteo',
-                  style: TextStyle(fontSize: 9, color: Colors.white70),
+                  style: TextStyle(fontSize: 9, color: Color(0xFF6E7869)),
                 ),
               ),
             ),
@@ -208,27 +209,47 @@ class _WeatherChip extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Scene layout + random seeds (fixed per widget, so nothing jumps on rebuild)
+// Layout + random seeds (fixed per widget, so nothing jumps on rebuild)
 // ---------------------------------------------------------------------------
 
-/// Horizon height and the centre of the lawn the tree stands on, as
-/// fractions of the scene height. `<model-viewer>` frames the whole tree, so
-/// its trunk base ends up near the bottom of the view.
-const _horizon = 0.62;
-const _lawnY = 0.86;
+/// The grass patch: an ellipse whose centre sits where `<model-viewer>`
+/// usually puts the trunk base, near the bottom of the view.
+class _Patch {
+  _Patch(Size size)
+    : center = Offset(size.width / 2, size.height * 0.87),
+      rx = math.min(size.width * 0.36, 150),
+      ry = math.min(size.width * 0.36, 150) * 0.24,
+      thickness = math.min(size.width * 0.36, 150) * 0.1;
+
+  final Offset center;
+  final double rx, ry, thickness;
+
+  Rect get top => Rect.fromCenter(center: center, width: rx * 2, height: ry * 2);
+
+  /// Point on the top surface for polar coordinates r 0..1, a radians.
+  Offset at(double r, double a) =>
+      center + Offset(math.cos(a) * rx * r, math.sin(a) * ry * r);
+
+  /// Where the weather starts (below the clouds) and how wide it falls.
+  double get skyY => center.dy - ry - 200;
+  double get left => center.dx - rx * 1.1;
+  double get width => rx * 2.2;
+}
 
 class _Blade {
-  _Blade(math.Random r, {required this.front})
-    : x = r.nextDouble(),
-      height = front ? 0.05 + r.nextDouble() * 0.09 : 0.015 + r.nextDouble() * 0.03,
-      width = front ? 2.5 + r.nextDouble() * 3 : 1.2 + r.nextDouble() * 1.4,
+  _Blade(math.Random r)
+    : radius = math.sqrt(r.nextDouble()) * 0.95,
+      angle = r.nextDouble() * math.pi * 2,
+      height = 5 + r.nextDouble() * 9,
+      width = 1.6 + r.nextDouble() * 1.8,
       shade = r.nextDouble(),
       phase = r.nextDouble() * math.pi * 2,
-      lean = (r.nextDouble() - 0.5) * 0.6,
-      depth = r.nextDouble();
+      lean = (r.nextDouble() - 0.5) * 0.6;
 
-  final bool front;
-  final double x, height, width, shade, phase, lean, depth;
+  final double radius, angle, height, width, shade, phase, lean;
+
+  /// In front of the trunk (drawn over the tree) or behind it.
+  bool get front => math.sin(angle) * radius > 0.15;
 }
 
 class _Particle {
@@ -242,33 +263,25 @@ class _Particle {
   final double x, y, speed, size, phase;
 }
 
-class _Cloud {
-  _Cloud(math.Random r)
-    : x = r.nextDouble(),
-      y = 0.04 + r.nextDouble() * 0.26,
-      scale = 0.7 + r.nextDouble() * 0.6,
-      speed = 0.006 + r.nextDouble() * 0.01;
-
-  final double x, y, scale, speed;
-}
-
 class _SceneSeeds {
   _SceneSeeds(int seed) {
     final r = math.Random(seed);
-    backBlades = List.generate(260, (_) => _Blade(r, front: false));
-    frontBlades = List.generate(90, (_) => _Blade(r, front: true))
-      ..sort((a, b) => a.depth.compareTo(b.depth));
-    particles = List.generate(220, (_) => _Particle(r));
-    clouds = List.generate(6, (_) => _Cloud(r));
-    stars = List.generate(40, (_) => _Particle(r));
-    flowers = List.generate(18, (_) => _Particle(r));
+    final blades = List.generate(170, (_) => _Blade(r))
+      // Paint far (top of the ellipse) to near.
+      ..sort(
+        (a, b) => (math.sin(a.angle) * a.radius).compareTo(
+          math.sin(b.angle) * b.radius,
+        ),
+      );
+    backBlades = blades.where((b) => !b.front).toList();
+    frontBlades = blades.where((b) => b.front).toList();
+    particles = List.generate(140, (_) => _Particle(r));
+    flowers = List.generate(9, (_) => _Particle(r));
   }
 
   late final List<_Blade> backBlades;
   late final List<_Blade> frontBlades;
   late final List<_Particle> particles;
-  late final List<_Cloud> clouds;
-  late final List<_Particle> stars;
   late final List<_Particle> flowers;
 }
 
@@ -278,37 +291,70 @@ class _SceneSeeds {
 
 bool _snowy(Weather w) => w.kind == WeatherKind.snow;
 
-(Color, Color) _skyColors(Weather w) {
-  final (top, bottom) = switch (w.kind) {
-    WeatherKind.clear => (const Color(0xFF5FAEE6), const Color(0xFFD3ECF7)),
-    WeatherKind.partlyCloudy => (const Color(0xFF7DB6DF), const Color(0xFFDCEBF2)),
-    WeatherKind.cloudy => (const Color(0xFF97A5B1), const Color(0xFFD6DBDF)),
-    WeatherKind.fog => (const Color(0xFFBFC6CA), const Color(0xFFE6E8E6)),
-    WeatherKind.drizzle => (const Color(0xFF7F8E9B), const Color(0xFFC2CBD0)),
-    WeatherKind.rain => (const Color(0xFF65737F), const Color(0xFFAEB7BD)),
-    WeatherKind.snow => (const Color(0xFFA9B5C1), const Color(0xFFE9EDF1)),
-    WeatherKind.thunder => (const Color(0xFF3A414C), const Color(0xFF79828B)),
-  };
-  if (w.isDay) return (top, bottom);
-  const nightTop = Color(0xFF0B1528);
-  const nightBottom = Color(0xFF26364F);
-  return (Color.lerp(top, nightTop, 0.8)!, Color.lerp(bottom, nightBottom, 0.75)!);
-}
-
-Color _night(Weather w, Color c, [double amount = 0.55]) =>
+Color _night(Weather w, Color c, [double amount = 0.45]) =>
     w.isDay ? c : Color.lerp(c, const Color(0xFF0B1528), amount)!;
 
 /// Grass colour for shade 0..1 (dark → light), dulled under grey skies.
 Color _grass(Weather w, double shade) {
   var c = Color.lerp(const Color(0xFF2F5E25), const Color(0xFF86B94E), shade)!;
   if (w.kind != WeatherKind.clear && w.kind != WeatherKind.partlyCloudy) {
-    c = Color.lerp(c, const Color(0xFF4F5F45), 0.25)!;
+    c = Color.lerp(c, const Color(0xFF4F5F45), 0.2)!;
   }
+  if (_snowy(w)) c = Color.lerp(c, Colors.white, 0.45)!;
   return _night(w, c);
 }
 
+/// Lightning flash strength 0..1: two quick flashes every ~6.5 s.
+double _flash(Weather w, double t) {
+  if (w.kind != WeatherKind.thunder) return 0;
+  final ph = t % 6.5;
+  if (ph < 0.09) return 1;
+  if (ph > 0.18 && ph < 0.3) return 0.6;
+  return 0;
+}
+
+void _drawBlade(
+  Canvas canvas,
+  Paint paint,
+  Offset base,
+  double h,
+  double width,
+  double tipDx,
+) {
+  final x = base.dx, y = base.dy;
+  final path = Path()
+    ..moveTo(x - width / 2, y)
+    ..quadraticBezierTo(x - width / 4 + tipDx * 0.3, y - h * 0.6, x + tipDx, y - h)
+    ..quadraticBezierTo(x + width / 4 + tipDx * 0.3, y - h * 0.6, x + width / 2, y)
+    ..close();
+  canvas.drawPath(path, paint);
+}
+
+void _drawBlades(
+  Canvas canvas,
+  Weather w,
+  _Patch patch,
+  Iterable<_Blade> blades,
+  double t,
+) {
+  final wind = 1 + w.windKmh / 20;
+  final paint = Paint();
+  final snowCap = Paint()..color = _night(w, Colors.white);
+  for (final b in blades) {
+    final base = patch.at(b.radius, b.angle);
+    final h = b.height * (_snowy(w) ? 0.6 : 1);
+    final sway = math.sin(t * 1.5 + b.phase + b.angle) * 2.2 * wind;
+    final tip = b.lean * h + sway;
+    paint.color = _grass(w, 0.2 + b.shade * 0.75);
+    _drawBlade(canvas, paint, base, h, b.width, tip);
+    if (_snowy(w)) {
+      canvas.drawCircle(base + Offset(tip, -h + 1), b.width * 0.5, snowCap);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Behind the tree: sky, sun/moon, stars, clouds, meadow
+// Behind the tree: sun/moon, clouds, the grass patch, back blades
 // ---------------------------------------------------------------------------
 
 class _BackPainter extends CustomPainter {
@@ -321,228 +367,188 @@ class _BackPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = time.value;
-    final W = size.width, H = size.height;
-    final (top, bottom) = _skyColors(w);
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [top, bottom],
-        ).createShader(Rect.fromLTWH(0, 0, W, H * _horizon)),
-    );
-
+    final patch = _Patch(size);
     final clearish =
         w.kind == WeatherKind.clear || w.kind == WeatherKind.partlyCloudy;
-    if (!w.isDay && clearish) _stars(canvas, W, H, t);
-    if (clearish) w.isDay ? _sun(canvas, W, H, t) : _moon(canvas, W, H, top);
-    _clouds(canvas, W, H, t);
-    _meadow(canvas, W, H, t);
-  }
-
-  void _stars(Canvas canvas, double W, double H, double t) {
-    final p = Paint();
-    for (final st in s.stars) {
-      final tw = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(t * 2 + st.phase));
-      p.color = Colors.white.withValues(alpha: 0.8 * tw);
-      canvas.drawCircle(
-        Offset(st.x * W, st.y * H * (_horizon - 0.05)),
-        0.6 + st.size * 1.0,
-        p,
-      );
+    if (clearish) {
+      w.isDay ? _sun(canvas, size, t) : _moon(canvas, size, t);
     }
+    _clouds(canvas, size, patch, t);
+    _ground(canvas, patch, t);
+    _drawBlades(canvas, w, patch, s.backBlades, t);
   }
 
-  void _sun(Canvas canvas, double W, double H, double t) {
-    final c = Offset(W * 0.82, H * 0.16);
-    const r = 17.0;
+  Offset _sunAt(Size size) => Offset(size.width * 0.78, 52);
+
+  void _sun(Canvas canvas, Size size, double t) {
+    final c = _sunAt(size);
+    const r = 16.0;
     canvas.drawCircle(
       c,
-      r * 3.2,
+      r * 3,
       Paint()
         ..shader = RadialGradient(
           colors: [
-            const Color(0xFFFFF3B0).withValues(alpha: 0.75),
-            const Color(0xFFFFF3B0).withValues(alpha: 0),
+            const Color(0xFFFFE27A).withValues(alpha: 0.55),
+            const Color(0xFFFFE27A).withValues(alpha: 0),
           ],
-        ).createShader(Rect.fromCircle(center: c, radius: r * 3.2)),
+        ).createShader(Rect.fromCircle(center: c, radius: r * 3)),
     );
     final ray = Paint()
-      ..color = const Color(0xFFFFD75E).withValues(alpha: 0.8)
+      ..color = const Color(0xFFF2B93B)
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 12; i++) {
       final a = t * 0.25 + i * math.pi / 6;
       final pulse = 1 + 0.12 * math.sin(t * 2 + i);
       final d = Offset(math.cos(a), math.sin(a));
-      canvas.drawLine(c + d * (r + 5), c + d * (r + 5 + 9 * pulse), ray);
+      canvas.drawLine(c + d * (r + 5), c + d * (r + 5 + 8 * pulse), ray);
     }
-    canvas.drawCircle(c, r, Paint()..color = const Color(0xFFFFD34D));
+    canvas.drawCircle(c, r, Paint()..color = const Color(0xFFFFC93C));
   }
 
-  void _moon(Canvas canvas, double W, double H, Color sky) {
-    final c = Offset(W * 0.82, H * 0.16);
+  void _moon(Canvas canvas, Size size, double t) {
+    final c = _sunAt(size);
     const r = 14.0;
-    canvas.drawCircle(
-      c,
-      r * 2.6,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Colors.white.withValues(alpha: 0.25),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: c, radius: r * 2.6)),
-    );
     final moon = Path.combine(
       PathOperation.difference,
       Path()..addOval(Rect.fromCircle(center: c, radius: r)),
-      Path()..addOval(Rect.fromCircle(center: c + const Offset(7, -4), radius: r)),
+      Path()
+        ..addOval(Rect.fromCircle(center: c + const Offset(7, -4), radius: r)),
     );
-    canvas.drawPath(moon, Paint()..color = const Color(0xFFF3EFD8));
+    canvas.drawPath(moon, Paint()..color = const Color(0xFFE8C766));
+    // A few twinkling stars around it.
+    final star = Paint();
+    for (final (dx, dy, ph) in const [
+      (-34.0, 10.0, 0.0),
+      (-18.0, -22.0, 1.3),
+      (26.0, 22.0, 2.1),
+      (30.0, -16.0, 3.4),
+      (-46.0, -12.0, 4.2),
+    ]) {
+      final tw = 0.5 + 0.5 * math.sin(t * 2 + ph);
+      star.color = const Color(0xFFE8C766).withValues(alpha: 0.4 + 0.6 * tw);
+      canvas.drawCircle(c + Offset(dx, dy), 1.2 + tw, star);
+    }
   }
 
-  void _clouds(Canvas canvas, double W, double H, double t) {
+  void _clouds(Canvas canvas, Size size, _Patch patch, double t) {
     final (count, color) = switch (w.kind) {
       WeatherKind.clear => (0, Colors.white),
-      WeatherKind.partlyCloudy => (3, Colors.white),
-      WeatherKind.cloudy => (6, const Color(0xFFE9ECEF)),
-      WeatherKind.fog => (4, const Color(0xFFEEEFEE)),
-      WeatherKind.drizzle => (5, const Color(0xFFC9D0D5)),
-      WeatherKind.rain => (6, const Color(0xFFA7B0B7)),
-      WeatherKind.snow => (5, const Color(0xFFE4E8EC)),
-      WeatherKind.thunder => (6, const Color(0xFF5E6670)),
+      WeatherKind.partlyCloudy => (2, Colors.white),
+      WeatherKind.cloudy => (3, const Color(0xFFE4E8EB)),
+      WeatherKind.fog => (2, const Color(0xFFE8EAEA)),
+      WeatherKind.drizzle => (3, const Color(0xFFCDD4D9)),
+      WeatherKind.rain => (3, const Color(0xFFAAB3BA)),
+      WeatherKind.snow => (3, const Color(0xFFE1E6EA)),
+      WeatherKind.thunder => (3, const Color(0xFF6B737C)),
     };
-    final windFactor = 1 + w.windKmh / 15;
-    final paint = Paint()..color = _night(w, color, 0.65).withValues(alpha: 0.92);
-    final shadow = Paint()
-      ..color = Colors.black.withValues(alpha: w.isDay ? 0.06 : 0.12);
-    for (final cl in s.clouds.take(count)) {
-      final x = ((cl.x + t * cl.speed * windFactor) % 1.5 - 0.25) * W;
-      final y = cl.y * H;
-      final k = cl.scale * (W / 360).clamp(0.7, 1.6);
-      const puffs = [
-        (-26.0, 6.0, 15.0),
-        (0.0, -4.0, 21.0),
-        (24.0, 4.0, 16.0),
-        (8.0, 12.0, 14.0),
-        (-10.0, 12.0, 13.0),
-      ];
+    if (count == 0) return;
+    final flash = _flash(w, t);
+    final body = Paint()
+      ..color = Color.lerp(
+        _night(w, color, 0.3),
+        const Color(0xFFFFF6D0),
+        flash * 0.7,
+      )!;
+    final shade = Paint()
+      ..color = Color.lerp(_night(w, color, 0.3), Colors.black, 0.12)!;
+    const puffs = [
+      (-26.0, 6.0, 15.0),
+      (0.0, -4.0, 21.0),
+      (24.0, 4.0, 16.0),
+      (8.0, 12.0, 14.0),
+      (-10.0, 12.0, 13.0),
+    ];
+    // Clouds bob gently in a row over the tree.
+    for (var i = 0; i < count; i++) {
+      final f = count == 1 ? 0.5 : i / (count - 1);
+      final drift = math.sin(t * 0.3 * (1 + w.windKmh / 30) + i * 2.1) * 10;
+      final x = patch.left + patch.width * (0.12 + 0.76 * f) + drift;
+      final y = 46 + (i.isOdd ? 14 : 0) + math.sin(t * 0.8 + i) * 2;
+      final k = 0.85 + 0.25 * ((i * 37) % 5) / 4;
       for (final (dx, dy, r) in puffs) {
-        canvas.drawCircle(Offset(x + dx * k, y + dy * k + 4 * k), r * k, shadow);
+        canvas.drawCircle(Offset(x + dx * k, y + dy * k + 3), r * k, shade);
       }
       for (final (dx, dy, r) in puffs) {
-        canvas.drawCircle(Offset(x + dx * k, y + dy * k), r * k, paint);
+        canvas.drawCircle(Offset(x + dx * k, y + dy * k), r * k, body);
       }
     }
   }
 
-  void _meadow(Canvas canvas, double W, double H, double t) {
+  void _ground(Canvas canvas, _Patch p, double t) {
     final snowy = _snowy(w);
-    final hy = H * _horizon;
 
-    // Distant tree line on the horizon.
-    final far = Paint()
-      ..color = _night(
-        w,
-        snowy ? const Color(0xFFB9C6C9) : const Color(0xFF6C8F67),
-        0.6,
-      ).withValues(alpha: w.kind == WeatherKind.fog ? 0.35 : 0.9);
-    final hills = Path()..moveTo(0, hy);
-    for (var i = 0; i <= 24; i++) {
-      final x = W * i / 24;
-      final bump = 6 + 5 * math.sin(i * 1.7) + 4 * math.sin(i * 0.6 + 1);
-      hills.lineTo(x, hy - bump);
-    }
-    hills
-      ..lineTo(W, hy + 4)
-      ..lineTo(0, hy + 4)
-      ..close();
-    canvas.drawPath(hills, far);
+    // Soft shadow under the patch.
+    canvas.drawOval(
+      p.top.shift(Offset(0, p.thickness + 6)).inflate(4),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
 
-    // Ground.
-    final groundTop = snowy ? const Color(0xFFE6ECF1) : _grass(w, 0.75);
-    final groundBottom = snowy ? const Color(0xFFCAD5DE) : _grass(w, 0.25);
+    // Earth slab: lower ellipse + the band between the two.
+    final soil = _night(w, const Color(0xFF7A5634));
+    final soilDark = _night(w, const Color(0xFF5C3F25));
+    final lower = p.top.shift(Offset(0, p.thickness));
+    canvas.drawOval(lower, Paint()..color = soilDark);
     canvas.drawRect(
-      Rect.fromLTRB(0, hy, W, H),
+      Rect.fromLTRB(p.top.left, p.center.dy, p.top.right, lower.center.dy),
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [_night(w, groundTop), _night(w, groundBottom)],
-        ).createShader(Rect.fromLTRB(0, hy, W, H)),
+          colors: [soilDark, soil, soilDark],
+        ).createShader(p.top),
     );
 
-    // Lighter lawn the tree stands on, with a soft contact shadow.
-    final lawn = Rect.fromCenter(
-      center: Offset(W / 2, H * _lawnY),
-      width: W * 0.95,
-      height: H * 0.2,
-    );
+    // Grass (or snow) top.
+    final topLight = snowy ? const Color(0xFFF7FAFC) : _grass(w, 0.85);
+    final topDark = snowy ? const Color(0xFFD5DEE6) : _grass(w, 0.35);
     canvas.drawOval(
-      lawn,
+      p.top,
       Paint()
         ..shader = RadialGradient(
-          colors: [
-            _night(w, snowy ? Colors.white : _grass(w, 0.95)).withValues(alpha: 0.7),
-            _night(w, snowy ? Colors.white : _grass(w, 0.95)).withValues(alpha: 0),
-          ],
-        ).createShader(lawn),
+          center: const Alignment(-0.2, -0.4),
+          radius: 0.9,
+          colors: [_night(w, topLight), _night(w, topDark)],
+        ).createShader(p.top),
     );
 
-    // Puddles while it rains.
+    // Puddle with ripples while it rains.
     if (w.kind == WeatherKind.rain || w.kind == WeatherKind.thunder) {
-      final puddle = Paint()
-        ..color = _night(w, const Color(0xFF9FB4C3)).withValues(alpha: 0.55);
-      for (final (px, py, pw) in const [(0.2, 0.8, 0.16), (0.74, 0.9, 0.2), (0.55, 0.72, 0.1)]) {
-        final rect = Rect.fromCenter(
-          center: Offset(W * px, H * py),
-          width: W * pw,
-          height: H * pw * 0.22,
-        );
-        canvas.drawOval(rect, puddle);
-        // Ripples.
-        final ph = (t * 1.3 + px * 7) % 1;
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: rect.center,
-            width: rect.width * 0.8 * ph,
-            height: rect.height * 0.8 * ph,
-          ),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1
-            ..color = Colors.white.withValues(alpha: 0.5 * (1 - ph)),
-        );
-      }
+      final rect = Rect.fromCenter(
+        center: p.at(0.55, 2.6),
+        width: p.rx * 0.45,
+        height: p.ry * 0.4,
+      );
+      canvas.drawOval(
+        rect,
+        Paint()..color = _night(w, const Color(0xFF8FB0C6)).withValues(alpha: 0.8),
+      );
+      final ph = (t * 1.2) % 1;
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: rect.center,
+          width: rect.width * 0.8 * ph,
+          height: rect.height * 0.8 * ph,
+        ),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = Colors.white.withValues(alpha: 0.7 * (1 - ph)),
+      );
     }
 
-    // Short blades scattered over the meadow (perspective: smaller far away).
-    final wind = 1 + w.windKmh / 20;
-    final blade = Paint();
-    for (final b in s.backBlades) {
-      final y = hy + 4 + math.pow(b.depth, 1.6) * (H - hy - 4);
-      final persp = 0.4 + 0.9 * (y - hy) / (H - hy);
-      final h = b.height * H * persp * (snowy ? 0.5 : 1);
-      final sway = math.sin(t * 1.6 + b.phase + b.x * 4) * 2.5 * wind * persp;
-      blade.color = snowy
-          ? _night(w, Color.lerp(const Color(0xFF6E8F5A), Colors.white, 0.45)!)
-          : _grass(w, b.shade);
-      _drawBlade(canvas, blade, b.x * W, y, h, b.width * persp, b.lean * h + sway);
-    }
-
-    // A few flowers on sunny days.
+    // A few flowers when it isn't snowing or storming.
     if (!snowy && w.kind != WeatherKind.thunder) {
       final flower = Paint();
+      const colors = [Color(0xFFFFF7E0), Color(0xFFF2C14E), Color(0xFFE8A0BF)];
       for (final f in s.flowers) {
-        final y = hy + 10 + f.y * (H - hy - 14);
-        final r = 1.2 + 2 * (y - hy) / (H - hy);
-        flower.color = _night(
-          w,
-          [const Color(0xFFFFF7E0), const Color(0xFFF2C14E), const Color(0xFFE8A0BF)][(f.size * 3).floor() % 3],
+        flower.color = _night(w, colors[(f.size * 3).floor() % 3]);
+        canvas.drawCircle(
+          p.at(0.3 + f.y * 0.6, f.x * math.pi * 2),
+          1.8,
+          flower,
         );
-        canvas.drawCircle(Offset(f.x * W, y), r, flower);
       }
     }
   }
@@ -551,25 +557,8 @@ class _BackPainter extends CustomPainter {
   bool shouldRepaint(_BackPainter old) => old.w != w;
 }
 
-void _drawBlade(
-  Canvas canvas,
-  Paint paint,
-  double x,
-  double baseY,
-  double h,
-  double width,
-  double tipDx,
-) {
-  final path = Path()
-    ..moveTo(x - width / 2, baseY)
-    ..quadraticBezierTo(x - width / 4 + tipDx * 0.3, baseY - h * 0.6, x + tipDx, baseY - h)
-    ..quadraticBezierTo(x + width / 4 + tipDx * 0.3, baseY - h * 0.6, x + width / 2, baseY)
-    ..close();
-  canvas.drawPath(path, paint);
-}
-
 // ---------------------------------------------------------------------------
-// In front of the tree: grass, precipitation, fog, lightning
+// In front of the tree: front blades, precipitation, fog, lightning
 // ---------------------------------------------------------------------------
 
 class _FrontPainter extends CustomPainter {
@@ -582,137 +571,135 @@ class _FrontPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = time.value;
-    final W = size.width, H = size.height;
-    _grassFront(canvas, W, H, t);
+    final patch = _Patch(size);
+    _drawBlades(canvas, w, patch, s.frontBlades, t);
     switch (w.kind) {
       case WeatherKind.rain || WeatherKind.thunder:
-        _rain(canvas, W, H, t, length: 16, speed: 1.6, alpha: 0.55);
+        _rain(canvas, patch, t, length: 12, speed: 1.4, alpha: 0.6);
       case WeatherKind.drizzle:
-        _rain(canvas, W, H, t, length: 7, speed: 1.1, alpha: 0.45);
+        _rain(canvas, patch, t, length: 6, speed: 1.0, alpha: 0.5);
       case WeatherKind.snow:
-        _snow(canvas, W, H, t);
+        _snow(canvas, patch, t);
       case WeatherKind.fog:
-        _fog(canvas, W, H, t);
+        _fog(canvas, patch, t);
       default:
         break;
     }
-    if (w.kind == WeatherKind.thunder) _lightning(canvas, W, H, t);
+    _lightning(canvas, patch, t);
   }
 
-  void _grassFront(Canvas canvas, double W, double H, double t) {
-    final snowy = _snowy(w);
-    final wind = 1 + w.windKmh / 20;
-    final paint = Paint();
-    for (final b in s.frontBlades) {
-      final y = H + 2 - b.depth * H * 0.03;
-      final h = b.height * H * (snowy ? 0.6 : 1);
-      final sway = math.sin(t * 1.3 + b.phase + b.x * 3) * 5 * wind;
-      paint.color = _grass(w, 0.15 + b.shade * 0.6 + b.depth * 0.2);
-      _drawBlade(canvas, paint, b.x * W, y, h, b.width, b.lean * h + sway);
-      if (snowy) {
-        // Snow caps on the tips.
-        canvas.drawCircle(
-          Offset(b.x * W + b.lean * h + sway, y - h + 1.5),
-          b.width * 0.55,
-          Paint()..color = _night(w, Colors.white),
-        );
-      }
-    }
-    if (snowy) {
-      // Snow drift along the bottom edge.
-      final drift = Path()..moveTo(0, H);
-      for (var i = 0; i <= 16; i++) {
-        final x = W * i / 16;
-        drift.lineTo(x, H - 6 - 4 * math.sin(i * 1.3) - 3 * math.sin(i * 0.5));
-      }
-      drift
-        ..lineTo(W, H)
-        ..close();
-      canvas.drawPath(drift, Paint()..color = _night(w, const Color(0xFFF4F7FA)));
-    }
+  /// Falling stuff starts under the clouds and stops at the grass.
+  double _fallY(_Patch p, double frac) {
+    const top = 70.0;
+    final bottom = p.center.dy + p.ry * 0.3;
+    return top + frac * (bottom - top);
   }
 
   void _rain(
     Canvas canvas,
-    double W,
-    double H,
+    _Patch p,
     double t, {
     required double length,
     required double speed,
     required double alpha,
   }) {
-    final n = (s.particles.length * (0.25 + 0.75 * w.intensity)).round();
-    final slant = (w.windKmh / 30).clamp(0.05, 0.6);
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: w.isDay ? alpha : alpha * 0.7)
-      ..strokeWidth = 1.2
-      ..strokeCap = StrokeCap.round;
-    for (final p in s.particles.take(n)) {
-      final y = ((p.y + t * speed * p.speed) % 1.15 - 0.1) * H;
-      final x = (p.x * 1.3 - 0.15) * W + slant * y;
-      final l = length * (0.7 + p.size * 0.6);
-      canvas.drawLine(Offset(x, y), Offset(x + slant * l, y + l), paint);
-    }
-  }
-
-  void _snow(Canvas canvas, double W, double H, double t) {
     final n = (s.particles.length * (0.3 + 0.7 * w.intensity)).round();
-    final drift = w.windKmh / 60;
-    final paint = Paint()..color = Colors.white.withValues(alpha: 0.9);
-    for (final p in s.particles.take(n)) {
-      final fall = t * 0.09 * p.speed;
-      final y = ((p.y + fall) % 1.1 - 0.05) * H;
-      final x =
-          ((p.x + fall * drift) % 1) * W + math.sin(t * 1.1 + p.phase) * 8 * (0.5 + p.size);
-      canvas.drawCircle(Offset(x, y), 1.2 + p.size * 2.3, paint);
+    final slant = (w.windKmh / 40).clamp(0.05, 0.4);
+    final paint = Paint()
+      ..color = const Color(0xFF4E86B5).withValues(alpha: alpha)
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round;
+    final splash = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final p0 in s.particles.take(n)) {
+      final frac = (p0.y + t * speed * p0.speed * 0.6) % 1;
+      final y = _fallY(p, frac);
+      final x = p.left + p0.x * p.width + slant * (y - 70);
+      final l = length * (0.7 + p0.size * 0.6);
+      final a = frac > 0.9 ? (1 - frac) * 10 : 1.0; // fade into the grass
+      paint.color = paint.color.withValues(alpha: alpha * a);
+      canvas.drawLine(Offset(x, y - l), Offset(x + slant * l, y), paint);
+    }
+    // Little splashes on the grass.
+    for (final p0 in s.particles.take(n ~/ 6)) {
+      final ph = (t * 1.5 + p0.phase) % 1;
+      final c = p.at(math.sqrt(p0.y) * 0.9, p0.x * math.pi * 2);
+      splash.color = const Color(0xFFDCEBF5).withValues(alpha: 0.9 * (1 - ph));
+      canvas.drawOval(
+        Rect.fromCenter(center: c, width: 8 * ph, height: 3 * ph),
+        splash,
+      );
     }
   }
 
-  void _fog(Canvas canvas, double W, double H, double t) {
+  void _snow(Canvas canvas, _Patch p, double t) {
+    final n = (s.particles.length * (0.35 + 0.65 * w.intensity)).round();
+    final flake = Paint()..color = Colors.white;
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0xFF9FB2C2).withValues(alpha: 0.7);
+    for (final p0 in s.particles.take(n)) {
+      final frac = (p0.y + t * 0.07 * p0.speed) % 1;
+      final y = _fallY(p, frac);
+      final x =
+          p.left +
+          p0.x * p.width +
+          math.sin(t * 1.1 + p0.phase) * 7 * (0.5 + p0.size);
+      final r = 1.5 + p0.size * 2;
+      canvas.drawCircle(Offset(x, y), r, flake);
+      canvas.drawCircle(Offset(x, y), r, edge);
+    }
+  }
+
+  void _fog(Canvas canvas, _Patch p, double t) {
     final paint = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18);
-    for (var i = 0; i < 4; i++) {
-      final y = H * (0.35 + i * 0.17);
-      final dx = math.sin(t * 0.15 + i * 1.7) * W * 0.15;
-      paint.color = _night(w, Colors.white, 0.5)
-          .withValues(alpha: 0.22 + 0.2 * w.intensity * (i.isEven ? 1 : 0.7));
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+    for (var i = 0; i < 3; i++) {
+      final y = p.center.dy - 20 - i * 42;
+      final dx = math.sin(t * 0.25 + i * 1.7) * p.rx * 0.25;
+      paint.color = const Color(0xFFB8C2C8)
+          .withValues(alpha: (0.3 + 0.25 * w.intensity) * (1 - i * 0.2));
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(W / 2 + dx, y), width: W * 1.4, height: H * 0.12),
-          const Radius.circular(40),
+          Rect.fromCenter(
+            center: Offset(p.center.dx + dx, y),
+            width: p.rx * (2.4 - i * 0.3),
+            height: 18,
+          ),
+          const Radius.circular(20),
         ),
         paint,
       );
     }
   }
 
-  void _lightning(Canvas canvas, double W, double H, double t) {
-    // Two quick flashes every ~6.5 s.
-    final ph = t % 6.5;
-    final flash = ph < 0.09
-        ? 0.55
-        : (ph > 0.18 && ph < 0.3)
-        ? 0.35
-        : 0.0;
+  void _lightning(Canvas canvas, _Patch p, double t) {
+    final flash = _flash(w, t);
     if (flash == 0) return;
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, W, H),
-      Paint()..color = Colors.white.withValues(alpha: flash),
-    );
-    // The bolt itself, in a different spot each time.
+    // A bolt from the clouds, in a different spot each time.
     final r = math.Random((t / 6.5).floor());
-    var p = Offset(W * (0.15 + r.nextDouble() * 0.7), 0);
-    final bolt = Path()..moveTo(p.dx, p.dy);
-    while (p.dy < H * _horizon) {
-      p += Offset((r.nextDouble() - 0.5) * 26, 10 + r.nextDouble() * 16);
-      bolt.lineTo(p.dx, p.dy);
+    var pt = Offset(p.left + p.width * (0.15 + r.nextDouble() * 0.7), 70);
+    final bolt = Path()..moveTo(pt.dx, pt.dy);
+    while (pt.dy < p.center.dy - p.ry * 2) {
+      pt += Offset((r.nextDouble() - 0.5) * 24, 10 + r.nextDouble() * 14);
+      bolt.lineTo(pt.dx, pt.dy);
     }
     canvas.drawPath(
       bolt,
       Paint()
         ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..color = const Color(0xFFFFE680).withValues(alpha: 0.35 * flash)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.drawPath(
+      bolt,
+      Paint()
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 2.2
-        ..color = const Color(0xFFFFF8D6).withValues(alpha: flash * 1.6),
+        ..color = const Color(0xFFF5C518).withValues(alpha: flash),
     );
   }
 

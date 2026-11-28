@@ -91,18 +91,15 @@ class TreeProfileScreen extends StatelessWidget {
                     ),
                   ),
                   if (t.hasModel && t.backendId != null) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                      child: SizedBox(
-                        height: 320,
-                        child: TreeScene(
-                          lat: t.lat,
-                          lon: t.lon,
-                          child: TreeModelView(
-                            key: ValueKey('model-${t.backendId}'),
-                            backendId: t.backendId!,
-                            fallback: illustration,
-                          ),
+                    SizedBox(
+                      height: 320,
+                      child: TreeScene(
+                        lat: t.lat,
+                        lon: t.lon,
+                        child: TreeModelView(
+                          key: ValueKey('model-${t.backendId}'),
+                          backendId: t.backendId!,
+                          fallback: illustration,
                         ),
                       ),
                     ),
