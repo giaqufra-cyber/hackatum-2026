@@ -192,6 +192,13 @@ class TreeProfileScreen extends StatelessWidget {
                             color: RatschColors.muted,
                           ),
                         ),
+                        if (t.introduction?.trim().isNotEmpty ?? false) ...[
+                          const SizedBox(height: 8),
+                          _Introduction(
+                            key: ValueKey('intro-${t.id}'),
+                            text: t.introduction!.trim(),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -329,6 +336,43 @@ class TreeProfileScreen extends StatelessWidget {
             child: const Text('Leave'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The tree introducing itself (from the backend's `introduction`): three
+/// lines, tap to read all of it.
+class _Introduction extends StatefulWidget {
+  const _Introduction({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<_Introduction> createState() => _IntroductionState();
+}
+
+class _IntroductionState extends State<_Introduction> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: Text(
+          widget.text,
+          maxLines: _expanded ? null : 3,
+          overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 14,
+            height: 1.4,
+            fontStyle: FontStyle.italic,
+            color: RatschColors.ink,
+          ),
+        ),
       ),
     );
   }

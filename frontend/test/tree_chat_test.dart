@@ -28,6 +28,7 @@ void main() {
             'latitude': 48.149,
             'longitude': 11.569,
             'type': 'Tilia cordata',
+            'introduction': 'I have shaded this corner since the old tram ran.',
           }),
           200,
         );
@@ -61,6 +62,11 @@ void main() {
       ),
     );
     await tester.pump();
+    // It introduces itself under its name.
+    expect(
+      find.text('I have shaded this corner since the old tram ran.'),
+      findsOneWidget,
+    );
     // The tree greets you first, in the bubble.
     expect(find.textContaining(tree.name), findsWidgets);
 

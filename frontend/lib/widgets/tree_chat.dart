@@ -129,8 +129,8 @@ class TreeChatBubble extends StatelessWidget {
   }
 }
 
-/// Your last message, as a small see-through speech bubble (so you see what
-/// the tree is answering).
+/// Your last message, in a small see-through bubble (so you see what the tree
+/// is answering).
 class TreeChatQuestion extends StatelessWidget {
   const TreeChatQuestion({super.key, required this.chat});
 
@@ -147,32 +147,30 @@ class TreeChatQuestion extends StatelessWidget {
             duration: const Duration(milliseconds: 200),
             child: text == null
                 ? const SizedBox.shrink()
-                : ConstrainedBox(
+                : Container(
                     key: ValueKey(text),
                     constraints: const BoxConstraints(maxWidth: 260),
-                    // Tail on the right: it comes from you, not the tree.
-                    child: CustomPaint(
-                      painter: const _BubblePainter(
-                        tailAt: 0.85,
-                        opacity: _bubbleOpacity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    // Same see-through white as the speech bubbles, no tail.
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: _bubbleOpacity),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: RatschColors.forest.withValues(alpha: 0.35),
+                        width: 1.5,
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          14,
-                          8,
-                          14,
-                          8 + _BubblePainter.tail,
-                        ),
-                        child: Text(
-                          text,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            height: 1.3,
-                            color: RatschColors.ink,
-                          ),
-                        ),
+                    ),
+                    child: Text(
+                      text,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        height: 1.3,
+                        color: RatschColors.ink,
                       ),
                     ),
                   ),
@@ -409,12 +407,9 @@ class SpeechBubble extends StatelessWidget {
 }
 
 class _BubblePainter extends CustomPainter {
-  const _BubblePainter({this.tailAt = 0.5, this.opacity = 1});
+  const _BubblePainter({this.opacity = 1});
 
   static const tail = 16.0;
-
-  /// Where along the bottom edge the tail sits (0 = left, 1 = right).
-  final double tailAt;
 
   /// Below 1 the tree shows through the bubble.
   final double opacity;
@@ -425,7 +420,7 @@ class _BubblePainter extends CustomPainter {
       Rect.fromLTWH(0, 0, size.width, size.height - tail),
       const Radius.circular(22),
     );
-    final cx = size.width * tailAt;
+    final cx = size.width / 2; // the tail points down at the crown
     final tailPath = Path()
       ..moveTo(cx - 16, size.height - tail - 4)
       ..quadraticBezierTo(cx - 2, size.height - tail + 6, cx - 6, size.height)
@@ -458,7 +453,7 @@ class _BubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BubblePainter oldDelegate) =>
-      oldDelegate.tailAt != tailAt || oldDelegate.opacity != opacity;
+      oldDelegate.opacity != opacity;
 }
 
 class _TypingDots extends StatefulWidget {

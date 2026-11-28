@@ -17,6 +17,7 @@ class DataTree {
     this.crownDiameterM,
     this.hasModel = false,
     this.adopterCount = 0,
+    this.introduction,
   });
 
   /// Null when the tree has no coordinates (it can't be shown on a map).
@@ -34,6 +35,7 @@ class DataTree {
       crownDiameterM: (json['crown_diameter_max'] as num?)?.toDouble(),
       hasModel: json['has_model'] as bool? ?? false,
       adopterCount: json['adopter_count'] as int? ?? 0,
+      introduction: json['introduction'] as String?,
     );
   }
 
@@ -52,6 +54,9 @@ class DataTree {
 
   /// How many users adopted this tree.
   final int adopterCount;
+
+  /// A few sentences in which the tree introduces itself.
+  final String? introduction;
 }
 
 /// Loads [DataTree]s for the visible map area on demand.

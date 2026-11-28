@@ -124,6 +124,7 @@ class RatschTree {
     this.place,
     this.backendId,
     this.hasModel = false,
+    this.introduction,
   });
 
   final String id;
@@ -133,6 +134,9 @@ class RatschTree {
 
   /// Whether `GET /trees/<backendId>/model` has a 3D scan of this tree.
   final bool hasModel;
+
+  /// A few sentences in which the tree introduces itself (from the backend).
+  final String? introduction;
   String name;
   String species;
   String latin;
