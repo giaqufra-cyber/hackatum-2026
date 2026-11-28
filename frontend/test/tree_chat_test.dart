@@ -82,6 +82,12 @@ void main() {
     // The tree greets you first, in the bubble.
     expect(find.textContaining(tree.name), findsWidgets);
 
+    // The chat only comes in after a moment, so you see the whole tree first.
+    await tester.tap(find.byTooltip('Hide chat'), warnIfMissed: false);
+    expect(TreeChat.showBubbles.value, isTrue);
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pump(const Duration(milliseconds: 300));
+
     // The chat (bubbles and field) can be hidden and shown again.
     await tester.tap(find.byTooltip('Hide chat'));
     await tester.pump();
@@ -103,6 +109,42 @@ void main() {
     expect((messages.first as Map)['role'], 'tree'); // the greeting
     expect(body['tree_name'], tree.name);
     expect(body['weather'], '7° · Rain'); // from GET /weather
+
+    // In a tab that isn't showing, the chat waits; opening the tab plays the
+    // delay again.
+    double chatOpacity() => tester
+        .widget<AnimatedOpacity>(
+          // The outermost one: the delayed fade-in of the whole chat
+          find
+              .ancestor(
+                of: find.byType(TextField),
+                matching: find.byType(AnimatedOpacity),
+              )
+              .last,
+        )
+        .opacity;
+    Future<void> showTab(bool showing) => tester.pumpWidget(
+      TickerMode(
+        enabled: showing,
+        child: AuthScope(
+          auth: AuthStore(api: api, persist: false),
+          child: RatschScope(
+            store: store,
+            child: MaterialApp(
+              home: Scaffold(body: TreeProfileScreen(treeId: tree.id)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await showTab(false);
+    await tester.pump(const Duration(seconds: 2));
+    expect(chatOpacity(), 0);
+    await showTab(true);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(chatOpacity(), 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(chatOpacity(), 1);
 
     // Only your adopted tree talks: after leaving it, the chat bar is gone.
     await tester.runAsync(store.leave);

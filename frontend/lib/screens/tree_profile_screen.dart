@@ -143,41 +143,50 @@ class TreeProfileScreen extends StatelessWidget {
                             )
                           else
                             illustration,
-                          if (chat != null) ...[
-                            // Below the weather chip, above the crown.
-                            Positioned(
-                              left: 28,
-                              right: 28,
-                              top: 48,
-                              child: IgnorePointer(
-                                child: TreeChatBubble(chat: chat),
+                          if (chat != null)
+                            // Lets you see the whole tree first.
+                            Positioned.fill(
+                              child: _DelayedFadeIn(
+                                key: ValueKey('chat-${t.id}'),
+                                child: Stack(
+                                  children: [
+                                    // Below the weather chip, above the crown.
+                                    Positioned(
+                                      left: 28,
+                                      right: 28,
+                                      top: 48,
+                                      child: IgnorePointer(
+                                        child: TreeChatBubble(chat: chat),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: 28,
+                                      bottom: 74,
+                                      child: IgnorePointer(
+                                        child: TreeChatQuestion(chat: chat),
+                                      ),
+                                    ),
+                                    // Show / hide the speech bubbles (top right; the weather
+                                    // chip is top left).
+                                    const Positioned(
+                                      top: 8,
+                                      right: 20,
+                                      child: TreeChatBubbleToggle(),
+                                    ),
+                                    // The chat bar, at the bottom of the tree view.
+                                    Positioned(
+                                      left: 22,
+                                      right: 22,
+                                      bottom: 8,
+                                      child: TreeChatInput(
+                                        chat: chat,
+                                        api: AuthScope.of(context).api,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            Positioned(
-                              right: 28,
-                              bottom: 74,
-                              child: IgnorePointer(
-                                child: TreeChatQuestion(chat: chat),
-                              ),
-                            ),
-                            // Show / hide the speech bubbles (top right; the weather
-                            // chip is top left).
-                            const Positioned(
-                              top: 8,
-                              right: 20,
-                              child: TreeChatBubbleToggle(),
-                            ),
-                            // The chat bar, at the bottom of the tree view.
-                            Positioned(
-                              left: 22,
-                              right: 22,
-                              bottom: 8,
-                              child: TreeChatInput(
-                                chat: chat,
-                                api: AuthScope.of(context).api,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -381,6 +390,57 @@ class TreeProfileScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows [child] [delay] after it comes on screen, fading it in; until then
+/// it can't be tapped. In a tab that is not showing (TickerMode off) it waits
+/// and starts over when the tab is opened, so the delay plays every time.
+class _DelayedFadeIn extends StatefulWidget {
+  const _DelayedFadeIn({super.key, required this.child});
+
+  static const delay = Duration(milliseconds: 750);
+
+  final Widget child;
+
+  @override
+  State<_DelayedFadeIn> createState() => _DelayedFadeInState();
+}
+
+class _DelayedFadeInState extends State<_DelayedFadeIn> {
+  Timer? _timer;
+  bool _shown = false;
+  bool? _onScreen;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onScreen = TickerMode.valuesOf(context).enabled;
+    if (onScreen == _onScreen) return;
+    _onScreen = onScreen;
+    _timer?.cancel();
+    _shown = false;
+    if (onScreen) {
+      _timer = Timer(_DelayedFadeIn.delay, () => setState(() => _shown = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !_shown,
+    child: AnimatedOpacity(
+      opacity: _shown ? 1 : 0,
+      // Hidden at once when leaving, faded in when coming back
+      duration: _shown ? const Duration(milliseconds: 300) : Duration.zero,
+      curve: Curves.easeOut,
+      child: widget.child,
+    ),
+  );
 }
 
 /// The tree introducing itself (from the backend's `introduction`): three

@@ -160,13 +160,20 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          MapScreen(
-            selectedId: _selectedId,
-            onSelect: (id) => setState(() => _selectedId = id),
-            onOpenTree: _openTree,
-            playActivation: widget.playActivation,
+          // Animations only run in the tab that is showing
+          TickerMode(
+            enabled: _index == _map,
+            child: MapScreen(
+              selectedId: _selectedId,
+              onSelect: (id) => setState(() => _selectedId = id),
+              onOpenTree: _openTree,
+              playActivation: widget.playActivation,
+            ),
           ),
-          MyTreeScreen(onFindTree: () => _go(_map)),
+          TickerMode(
+            enabled: _index == _myTree,
+            child: MyTreeScreen(onFindTree: () => _go(_map)),
+          ),
         ],
       ),
       bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),
