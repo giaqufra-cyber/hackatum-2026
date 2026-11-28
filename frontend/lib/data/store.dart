@@ -55,8 +55,22 @@ class RatschStore extends ChangeNotifier {
   /// The demo tree everything starts on.
   late final RatschTree demoTree;
 
-  /// Mock user position (a few dozen metres from the demo tree).
+  /// Backend tree the app starts at (TUM campus, has a 3D model).
+  static const startTreeBackendId = 546;
+  static const startTreeLocation = LatLon(48.14895078, 11.56919092);
+
+  /// Mock user position: standing at the start tree (backend tree 546).
   late LatLon userLocation;
+
+  /// Tree shown in the Tree tab before the user picks one: backend tree 546
+  /// once it is loaded (logged in), otherwise the mock demo tree.
+  String get startTreeId {
+    if (usesRemote) {
+      final t = _remoteTrees[startTreeBackendId];
+      if (t != null) return t.id;
+    }
+    return demoTree.id;
+  }
 
   String? adoptedTreeId;
   DateTime? lastClaimAt;
@@ -722,7 +736,13 @@ class RatschStore extends ChangeNotifier {
           'a bakery or kiosk to partner with.',
     );
 
-    userLocation = offsetM(demoTree.lat, demoTree.lon, 12, -38);
+    // A few metres from tree 546, so it is in reach right away.
+    userLocation = offsetM(
+      startTreeLocation.lat,
+      startTreeLocation.lon,
+      3,
+      -4,
+    );
 
     _seedShops([demoTree, ottilie, mia, luis]);
     for (final t in trees) {

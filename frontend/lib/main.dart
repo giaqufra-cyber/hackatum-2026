@@ -119,7 +119,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
-    final treeId = _treeId ?? store.adoptedTreeId ?? store.demoTree.id;
+    final treeId = _treeId ?? store.adoptedTreeId ?? store.startTreeId;
     return Scaffold(
       body: IndexedStack(
         index: _index,
