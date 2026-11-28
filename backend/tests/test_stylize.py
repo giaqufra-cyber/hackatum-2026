@@ -94,8 +94,10 @@ class SeasonalGeometryTests(unittest.TestCase):
     def test_festival_models_keep_the_base_tree_and_add_distinct_decorations(self):
         cases = (("easter", "spring", "easter_egg_band"),
                  ("oktoberfest", "autumn", "oktoberfest_diamonds"),
-                 ("halloween", "autumn", "halloween_faces"),
-                 ("silvester", "winter", "silvester_ornament_1"))
+                 ("halloween", "autumn", "halloween_bats"),
+                 ("silvester", "winter", "silvester_ornament_1"),
+                 ("fasching", "winter", "fasching_gold_trim"),
+                 ("sankt_martin", "autumn", "sankt_martin_lantern_paper"))
         for species in ("Acer platanoides", "Picea abies"):
             tree = sample(species)
             for mode, season, decoration in cases:
@@ -122,8 +124,12 @@ class SeasonalGeometryTests(unittest.TestCase):
                    if item["name"].startswith("leaves_")]
         self.assertTrue(foliage)
         self.assertTrue(all(g > max(r, b) for r, g, b in foliage))
-        for mode, ground_mesh in (("oktoberfest", "oktoberfest_ground_pretzels"),
-                                  ("silvester", "silvester_ground_sparkler_0")):
+        for mode, ground_mesh in (("oktoberfest", "oktoberfest_ground_foam"),
+                                  ("halloween", "halloween_ground_headstones"),
+                                  ("easter", "easter_ground_bunny"),
+                                  ("silvester", "silvester_ground_sparkler_0"),
+                                  ("fasching", "fasching_ground_mask_0"),
+                                  ("sankt_martin", "sankt_martin_ground_paper")):
             with self.subTest(mode=mode):
                 self.assertIn(ground_mesh, geometry_by_material(build_stylized_glb(tree, "low", mode=mode)))
                 self.assertNotIn(ground_mesh, geometry_by_material(
@@ -163,7 +169,7 @@ class SeasonalModelRouteTests(unittest.TestCase):
         self.assertNotIn("grass", geometry_by_material(summer.data))
         self.assertEqual(self.client.get(url + "&mode=monsoon", headers=self.headers).status_code, 400)
 
-    def test_admin_download_and_nine_file_export(self):
+    def test_admin_download_and_all_mode_exports(self):
         with self.client.session_transaction() as session:
             session["admin_uid"] = self.user_id
         response = self.client.get(f"/admin/trees/{self.tree_id}/model?style=cute&mode=christmas&detail=low")
@@ -174,7 +180,7 @@ class SeasonalModelRouteTests(unittest.TestCase):
             result = app.test_cli_runner().invoke(args=["export-cute", "--out", folder, "--detail", "low"])
             self.assertEqual(result.exit_code, 0, result.output)
             paths = sorted((Path(folder) / "season-test_cute").glob("*.glb"))
-            self.assertEqual(len(paths), 9)
+            self.assertEqual(len(paths), 11)
             self.assertEqual({path.stem for path in paths}, set(MODEL_MODES))
             self.assertFalse(list(Path(folder).glob("season-test_cute_*.glb")))
             for path in paths:

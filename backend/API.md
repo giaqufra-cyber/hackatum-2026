@@ -37,7 +37,7 @@ flask --app app make-admin <username>
 
 `flask --app app import-csv <file.csv>` loads a TreeML dataset CSV. Trees are matched by `treeID`, so re-running it updates existing trees instead of duplicating them. Any `.glb` file in `MODELS_DIR` named `<treeID>.glb` or `<treeID>_<suffix>.glb` (e.g. `..._realistic.glb`) is linked to its tree.
 
-Run `flask --app app export-cute` from `backend/` to export nine GLBs per tree into `MODELS_DIR/stylized/`. Each tree gets a `<treeID>_cute/` folder with a `<mode>.glb` file for every mode listed below. Trees without a dataset ID use `tree_<id>_cute/`. Repeat `--mode` to export selected variants, for example `--mode christmas --mode silvester`. Use `--out <folder>` to set the destination, `--detail low|medium|high` to set polygon density (default `high`), and `--no-ground` to export the tree alone. The API generates models on request, so exporting to disk is optional.
+Run `flask --app app export-cute` from `backend/` to export eleven GLBs per tree into `MODELS_DIR/stylized/`. Each tree gets a `<treeID>_cute/` folder with a `<mode>.glb` file for every mode listed below. Trees without a dataset ID use `tree_<id>_cute/`. Repeat `--mode` to export selected variants, for example `--mode fasching --mode sankt_martin`. Use `--out <folder>` to set the destination, `--detail low|medium|high` to set polygon density (default `high`), and `--no-ground` to export the tree alone. The API generates models on request, so exporting to disk is optional.
 
 After adding, renaming or deleting `.glb` files, run `flask --app app link-models`. It links new models and unlinks trees whose file is gone, without needing the CSV.
 
@@ -211,7 +211,7 @@ Download a stylized tree as a binary glTF model (`.glb`, content type `model/glt
 
 | Param | Values | Description |
 |-------|--------|-------------|
-| `mode` | `spring`, `summer`, `autumn`, `winter`, `christmas`, `easter`, `oktoberfest`, `halloween`, `silvester` | Override the automatically selected season or select a festival style. |
+| `mode` | `spring`, `summer`, `autumn`, `winter`, `christmas`, `easter`, `oktoberfest`, `halloween`, `silvester`, `fasching`, `sankt_martin` | Override the automatically selected season or select a festival style. |
 | `detail` | `low`, `medium`, `high` (default) | Polygon density. |
 | `ground` | `true` (default), `false` | Include the ground tile, with wildflowers in spring and snow in winter. |
 | `weather` | `clear`, `partlyCloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | Add an animated low-poly sky in the trees' style: clouds, sun or moon, falling rain or snow, fog, lightning. Same names as `kind` from `GET /weather`. Leave out for just the tree. |
@@ -224,7 +224,7 @@ Without `mode`, the server uses Munich local time (`Europe/Berlin`) and meteorol
 
 Spring trees use new growth and blossoms on flowering species. Summer trees have fuller foliage. Autumn colours vary by species, and some trees carry fruit or berries. In winter, deciduous trees show forked bare branches and evergreens retain foliage with frost accents. Crown shape, dimensions, and individual variation come from the tree's measurements and its dataset ID. The models are in metres with Y up and the origin at the trunk base.
 
-Christmas gives every tree a green canopy above snowy ground, with baubles and wrapped gifts. Easter adds painted eggs to the spring tree and ground. Oktoberfest decorates autumn trees with Bavarian diamond banners and salted pretzels, while Halloween adds pumpkin lanterns. Silvester (New Year's Eve) adds gold and silver star ornaments and sparklers around the winter tree. With `ground=false`, the tree decorations remain visible.
+Christmas gives every tree a green canopy above snowy ground, with baubles and wrapped gifts. Easter adds painted eggs, an egg basket, and a bunny. Oktoberfest adds Bavarian diamond banners and a beer garden table with benches, steins, and a salted pretzel. Halloween adds bats, glowing jack-o'-lanterns, and headstones. Silvester (New Year's Eve) adds gold and silver star ornaments and sparklers around the winter tree. Fasching (Carnival) adds feathered masks and confetti to winter trees. Sankt Martin (Lantern Festival) hangs glowing paper lanterns on the autumn tree and along its base. With `ground=false`, the tree decorations remain visible.
 
 ```http
 GET /trees/499/model
@@ -232,6 +232,8 @@ GET /trees/499/model?mode=summer&detail=high
 GET /trees/499/model?mode=winter&ground=false
 GET /trees/499/model?mode=oktoberfest
 GET /trees/499/model?mode=silvester
+GET /trees/499/model?mode=fasching
+GET /trees/499/model?mode=sankt_martin
 ```
 
 **Errors:** `400` unknown `mode` or `detail` · `401` not logged in · `404` tree not found
