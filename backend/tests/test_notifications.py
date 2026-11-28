@@ -1,0 +1,109 @@
+"""Notification events, isolation and cleanup using a temporary database."""
+import unittest
+from test_support import assert_test_database
+from app import app
+from auth import issue_token
+from db import Message, Notification, Tree, User, db
+
+
+class NotificationTests(unittest.TestCase):
+    def setUp(self):
+        app.config['TESTING'] = True
+        with app.app_context():
+            assert_test_database(db)
+            for model in (Notification, Message, User, Tree):
+                db.session.query(model).delete()
+            db.session.commit()
+            users = [User(username=name, password_hash='unused', is_admin=(name == 'admin'))
+                     for name in ('alice', 'bob', 'charlie', 'visitor', 'admin')]
+            trees = [Tree(tree_code='tree-one'), Tree(tree_code='tree-two')]
+            db.session.add_all(users + trees)
+            db.session.commit()
+            self.ids = {u.username: u.id for u in users}
+            self.tokens = {u.username: issue_token(u) for u in users}
+            self.trees = [t.id for t in trees]
+        self.client = app.test_client()
+
+    def headers(self, name):
+        return {'Authorization': 'Bearer ' + self.tokens[name]}
+
+    def adopt(self, name, tree=0):
+        return self.client.post(f'/trees/{self.trees[tree]}/adopt', headers=self.headers(name))
+
+    def message(self, name, tree=0):
+        return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello'}, headers=self.headers(name))
+
+    def notifications(self, name, query=''):
+        return self.client.get('/notifications' + query, headers=self.headers(name))
+
+    def test_message_recipients_and_visitor(self):
+        self.adopt('alice'); self.adopt('bob'); self.adopt('charlie', 1)
+        response = self.message('alice')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len([n for n in self.notifications('bob').json if n['type'] == 'new_message']), 1)
+        self.assertFalse(any(n['type'] == 'new_message' for n in self.notifications('alice').json))
+        self.assertEqual(self.notifications('charlie').json, [])
+        self.message('visitor')
+        for name in ('alice', 'bob'):
+            self.assertTrue(any(n['actor_username'] == 'visitor' and n['tree_code'] == 'tree-one' for n in self.notifications(name).json))
+        self.assertEqual(self.notifications('visitor').json, [])
+
+    def test_adoption_repeat_failure_and_rejoin(self):
+        self.assertEqual(self.adopt('alice').status_code, 201)
+        self.assertEqual(self.notifications('alice').json, [])
+        self.assertEqual(self.adopt('bob').status_code, 201)
+        self.assertEqual(len(self.notifications('alice').json), 1)
+        self.assertEqual(self.notifications('bob').json, [])
+        self.assertEqual(self.adopt('bob').status_code, 200)
+        self.assertEqual(self.adopt('bob', 1).status_code, 409)
+        self.assertEqual(len(self.notifications('alice').json), 1)
+        self.assertEqual(self.client.delete(f'/trees/{self.trees[0]}/adopt', headers=self.headers('bob')).status_code, 204)
+        self.assertEqual(self.adopt('bob').status_code, 201)
+        self.assertEqual(len(self.notifications('alice').json), 2)
+
+    def test_read_endpoints_and_authorization(self):
+        self.adopt('alice'); self.adopt('bob'); self.message('visitor')
+        rows = self.notifications('alice').json
+        self.assertEqual(len(rows), 2)
+        self.assertGreater(rows[0]['id'], rows[1]['id'])
+        self.assertEqual(len(self.notifications('alice', '?limit=1').json), 1)
+        self.assertEqual(self.notifications('alice', '?limit=0').status_code, 400)
+        n = rows[0]['id']
+        self.assertEqual(self.client.patch(f'/notifications/{n}/read', headers=self.headers('bob')).status_code, 404)
+        self.assertTrue(self.client.patch(f'/notifications/{n}/read', headers=self.headers('alice')).json['is_read'])
+        self.assertEqual(self.client.patch(f'/notifications/{n}/read', headers=self.headers('alice')).status_code, 200)
+        self.assertEqual(len(self.notifications('alice', '?unread=true').json), 1)
+        self.assertEqual(self.client.get('/notifications/unread-count', headers=self.headers('alice')).json['unread_count'], 1)
+        self.assertEqual(self.client.post('/notifications/read-all', headers=self.headers('alice')).json['updated_count'], 1)
+        self.assertEqual(self.client.post('/notifications/read-all', headers=self.headers('alice')).json['updated_count'], 0)
+        self.assertEqual(self.client.get('/notifications/unread-count', headers=self.headers('bob')).json['unread_count'], 1)
+        for method, path in [('get', '/notifications'), ('get', '/notifications/unread-count'), ('patch', f'/notifications/{n}/read'), ('post', '/notifications/read-all')]:
+            self.assertEqual(getattr(self.client, method)(path).status_code, 401)
+
+    def test_cleanup_message_user_and_tree(self):
+        self.adopt('alice'); self.adopt('bob')
+        message = self.message('visitor').json
+        self.assertEqual(self.client.delete(f"/messages/{message['id']}", headers=self.headers('visitor')).status_code, 204)
+        with app.app_context():
+            self.assertEqual(Notification.query.filter_by(type='new_message').count(), 0)
+            db.session.delete(db.session.get(User, self.ids['bob']))
+            db.session.commit()
+            self.assertEqual(Notification.query.count(), 0)
+        self.message('visitor')
+        with app.app_context():
+            db.session.delete(db.session.get(Tree, self.trees[0]))
+            db.session.commit()
+            self.assertEqual(Notification.query.count(), 0)
+
+    def test_admin_and_constraints(self):
+        self.adopt('alice'); self.adopt('bob')
+        with self.client.session_transaction() as session:
+            session['admin_uid'] = self.ids['admin']
+        self.assertIn('tree-one', self.client.get('/admin/notifications').get_data(as_text=True))
+        self.assertIn('Unread notifications', self.client.get('/admin/').get_data(as_text=True))
+        with app.app_context():
+            from sqlalchemy.exc import IntegrityError
+            db.session.add(Notification(user_id=self.ids['alice'], actor_id=self.ids['bob'], tree_id=self.trees[0], type='invalid'))
+            with self.assertRaises(IntegrityError):
+                db.session.commit()
+            db.session.rollback()
