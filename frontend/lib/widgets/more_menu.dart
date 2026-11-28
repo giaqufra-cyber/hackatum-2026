@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../screens/city_dashboard_screen.dart';
+import '../screens/profile_screen.dart';
 import '../theme.dart';
 
 /// "⋮" overflow menu shown in screen headers. Holds the pages that do not
-/// need a bottom-nav tab (currently the City dashboard).
+/// need a bottom-nav tab (Profile and the City dashboard).
 class MoreMenuButton extends StatelessWidget {
   const MoreMenuButton({super.key, this.background = Colors.white});
 
@@ -42,6 +43,16 @@ class MoreMenuButton extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           onSelected: (action) => action(),
           itemBuilder: (context) => [
+            PopupMenuItem(
+              value: () => ProfileScreen.open(context),
+              child: const Row(
+                children: [
+                  Icon(Icons.person_outline, size: 18, color: RatschColors.forest),
+                  SizedBox(width: 10),
+                  Text('Profile'),
+                ],
+              ),
+            ),
             PopupMenuItem(
               value: () => openCityDashboard(context),
               child: const Row(
