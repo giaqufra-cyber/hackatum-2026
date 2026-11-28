@@ -111,6 +111,9 @@ Returns the user the token belongs to.
 |-------------------------|----------------|----------------------------------------------------------|
 | `id`                    | int            | Database ID, use this in URLs                            |
 | `tree_code`             | string \| null | Dataset `treeID`, e.g. `"2023-01-09_17_2_18_000000"`      |
+| `age`                   | int \| null    | Estimated age in years |
+| `introduction`          | string \| null | AI-generated personalized introduction |
+| `neighborhood`          | string \| null | Approximate Munich neighborhood label |
 | `project_id`            | string \| null | Scan project the tree belongs to                         |
 | `type`                  | string \| null | Botanical name, e.g. `"Acer platanoides"`                |
 | `latitude`, `longitude` | float \| null  | WGS84 degrees                                            |
@@ -579,3 +582,13 @@ Returns current weather for central Munich using [Open-Meteo](https://open-meteo
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://localhost:5001/weather
 ```
+
+### Import tree metadata
+
+Before starting the updated server against an existing database, run from `backend/`:
+
+```sh
+.venv/bin/python scripts/import_tree_metadata.py
+```
+
+The script reads `data/tree_metadata.csv`, backs up the configured SQLite database, and adds the metadata columns if needed. It validates all 1,500 records and imports them in a transaction. Set `DATABASE_URL` as for the server to use a different SQLite file. Repeating the import updates the same trees and creates a new backup.
