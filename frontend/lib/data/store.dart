@@ -1033,8 +1033,10 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Demo helper: lets the second phone take another gift.
-  void resetWeeklyLimit() {
+  /// Demo helper: lets the second phone take another gift. With the backend
+  /// it also lifts the server-side limit. Throws [ApiException] on failure.
+  Future<void> resetWeeklyLimit() async {
+    if (usesRemote) await remote!.api.resetWeeklyLimit();
     lastClaimAt = null;
     notifyListeners();
   }

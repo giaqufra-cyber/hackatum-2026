@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
@@ -262,42 +263,13 @@ class TreeProfileScreen extends StatelessWidget {
                                   ),
                                 ],
                                 const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: FilledButton(
-                                        onPressed: () => _give(context),
-                                        style: pillButton(),
-                                        child: const Text('Give'),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: hanging.isEmpty
-                                            ? null
-                                            : () => _take(context),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: RatschColors.forest,
-                                          side: const BorderSide(
-                                            color: RatschColors.line,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                          minimumSize: const Size.fromHeight(
-                                            48,
-                                          ),
-                                          textStyle: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          hanging.isEmpty
-                                              ? 'Nothing hanging'
-                                              : "See what's hanging (${hanging.length})",
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    onPressed: () => _give(context),
+                                    style: pillButton(),
+                                    child: const Text('Hang something'),
+                                  ),
                                 ),
                               ],
                             ),
@@ -554,7 +526,7 @@ class _GiftPollerState extends State<_GiftPoller> {
 
 /// What is hanging on the tree right now: one chip per prepaid thing, with
 /// its shop and age. Tapping one opens the Take flow.
-class _HangingStrip extends StatelessWidget {
+class _HangingStrip extends StatefulWidget {
   const _HangingStrip({
     required this.tree,
     required this.gifts,
@@ -566,8 +538,24 @@ class _HangingStrip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_HangingStrip> createState() => _HangingStripState();
+}
+
+class _HangingStripState extends State<_HangingStrip> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
+    final tree = widget.tree;
+    final gifts = widget.gifts;
+    final onTap = widget.onTap;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -576,9 +564,21 @@ class _HangingStrip extends StatelessWidget {
           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
-        SizedBox(
+        // Horizontally scrollable; mouse/trackpad drag enabled too, since the
+        // app-wide scroll behaviour only drags with touch.
+        ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: PointerDeviceKind.values.toSet(),
+          ),
+          child: Scrollbar(
+            controller: _scroll,
+            thumbVisibility: gifts.length > 1,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SizedBox(
           height: 52,
           child: ListView.separated(
+            controller: _scroll,
             scrollDirection: Axis.horizontal,
             itemCount: gifts.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
@@ -600,52 +600,29 @@ class _HangingStrip extends StatelessWidget {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: onTap,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: color.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(g.item?.icon ?? g.tier.icon, color: color),
-                          const SizedBox(width: 8),
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isNote ? 'Note' : g.item!.label,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 160,
-                                ),
-                                child: Text(
-                                  '${isNote ? g.author : shop?.name ?? 'Partner shop'} · '
-                                  '${timeAgo(g.createdAt, store.now)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: RatschColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
+                    child: Tooltip(
+                      message: isNote
+                          ? 'Note from ${g.author}'
+                          : '${g.item!.label} · ${shop?.name ?? 'Partner shop'}',
+                      child: Container(
+                        width: 52,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: color.withValues(alpha: 0.3),
                           ),
-                        ],
+                        ),
+                        child: Icon(g.item?.icon ?? g.tier.icon, color: color),
                       ),
                     ),
                   ),
                 ),
               );
             },
+          ),
+              ),
+            ),
           ),
         ),
       ],
