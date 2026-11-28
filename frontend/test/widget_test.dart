@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:frontend/data/geo.dart';
 import 'package:frontend/data/models.dart';
 import 'package:frontend/data/store.dart';
 import 'package:frontend/main.dart';
@@ -80,9 +81,53 @@ void main() {
     });
   });
 
+  testWidgets('Map: trees out of reach cannot be opened', (tester) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    // The demo starts ~40 m from Stina: visible, but locked.
+    expect(store.inReach(store.demoTree), isFalse);
+    expect(find.text('Stina the Beech'), findsOneWidget);
+    expect(find.text('Open'), findsNothing);
+    expect(find.text('Show'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open Stina the Beech'), findsNothing);
+  });
+
+  testWidgets('Map: tapping a tree in reach opens it', (tester) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    final t = store.demoTree;
+    store.moveUser(LatLon(t.lat, t.lon));
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('Stina · tap to open'));
+    expect(find.text('1 more gift and Stina lights up'), findsOneWidget);
+  });
+
+  testWidgets('Map: drag moves the view but stays inside Munich', (tester) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    // Drag far to the east many times: the map must not leave the city box.
+    for (var i = 0; i < 20; i++) {
+      await tester.dragFrom(const Offset(380, 450), const Offset(-360, 0));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Stina the Beech'), findsOneWidget);
+  });
+
   testWidgets('Demo: open tree, give a Brezn, tree lights up', (tester) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);
+    // Stand under the tree: only trees in reach can be opened.
+    store.moveUser(LatLon(store.demoTree.lat, store.demoTree.lon));
     await tester.pumpWidget(RatschApp(store: store, playActivation: false));
     await tester.pumpAndSettle();
 
@@ -133,8 +178,31 @@ void main() {
       RatschApp(store: RatschStore(simulateGps: false), playActivation: false),
     );
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('City'));
+    await _tap(tester, find.byTooltip('More').first);
+    await _tap(tester, find.text('City dashboard'));
     expect(find.text('City dashboard'), findsOneWidget);
     expect(find.text('Gifts per district'), findsOneWidget);
+  });
+
+  testWidgets('Tree shows its community; wall posts', (tester) async {
+    _phone(tester);
+    final store = RatschStore(simulateGps: false);
+    await tester.pumpWidget(RatschApp(store: store, playActivation: false));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('Tree'));
+    final t = store.demoTree;
+    expect(find.text('Community · ${t.communitySize}'), findsOneWidget);
+    expect(store.membersFor(t).length, t.communitySize);
+
+    store.adopt(t.id);
+    await tester.pumpAndSettle();
+    expect(store.membersFor(t).first, 'You');
+
+    await _tap(tester, find.text('Wall'));
+    expect(find.text('MESSAGE WALL'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Servus Stina!');
+    await _tap(tester, find.byTooltip('Post'));
+    expect(find.text('Servus Stina!'), findsOneWidget);
   });
 }

@@ -217,6 +217,30 @@ class Claim {
   bool isActive(DateTime now) => !redeemed && !isExpired(now);
 }
 
+/// A post on a tree's message wall (its guestbook).
+class WallPost {
+  WallPost({
+    required this.id,
+    required this.treeId,
+    required this.author,
+    required this.text,
+    required this.createdAt,
+    this.likes = 0,
+    this.pinned = false,
+  });
+
+  final String id;
+  final String treeId;
+  final String author;
+  final String text;
+  final DateTime createdAt;
+  int likes;
+  bool likedByMe = false;
+
+  /// Pinned by a long-time member (house rules, welcome note).
+  final bool pinned;
+}
+
 enum GatheringKind {
   tea('Tea', Icons.emoji_food_beverage_outlined),
   guitar('Guitar', Icons.music_note_outlined),

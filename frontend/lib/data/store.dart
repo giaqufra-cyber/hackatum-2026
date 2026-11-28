@@ -34,8 +34,18 @@ class RatschStore extends ChangeNotifier {
   final Map<String, PartnerShop> _shopById = {};
   final List<Gift> _gifts = [];
   final Map<String, List<Gathering>> _gatherings = {};
+  final Map<String, List<WallPost>> _wall = {};
   final _rnd = math.Random();
   int _giftSeq = 0;
+  int _postSeq = 0;
+
+  /// Mock neighbours used to fill tree communities.
+  static const _neighbours = [
+    'Marta', 'Jonas', 'Yuki', 'Lena', 'Sepp', 'Anjan', 'Kathi', 'Resi',
+    'Toni', 'Moni', 'Beni', 'Fanny', 'Quirin', 'Hanni', 'Lorenz', 'Gretl',
+    'Amir', 'Sofia', 'Paul', 'Elif', 'Max', 'Nora', 'Ben', 'Ida',
+    'Felix', 'Mila', 'Lukas', 'Zoe', 'Emre', 'Clara', 'Jakob', 'Rosa',
+  ];
 
   /// The demo tree everything starts on.
   late final RatschTree demoTree;
@@ -115,8 +125,77 @@ class RatschStore extends ChangeNotifier {
   List<Gathering> gatheringsFor(String treeId) =>
       _gatherings[treeId] ?? const [];
 
+  /// Everyone who adopted [t] ("part of the tree"): you first if it is your
+  /// tree, then neighbours who left gifts here, then the rest of the
+  /// community. Backend: `GET /ratsch-trees/{id}/members`.
+  List<String> membersFor(RatschTree t) {
+    final mine = adoptedTreeId == t.id;
+    final others = math.max(0, t.communitySize - (mine ? 1 : 0));
+    final names = <String>[];
+    for (final g in giftsFor(t.id).reversed) {
+      if (names.length >= others) break;
+      if (g.author != me && g.author != 'Anonymous' && !names.contains(g.author)) {
+        names.add(g.author);
+      }
+    }
+    // Deterministic filler so a tree always shows the same community.
+    final rnd = math.Random(t.id.hashCode);
+    final pool = [..._neighbours]..shuffle(rnd);
+    for (final n in pool) {
+      if (names.length >= others) break;
+      if (!names.contains(n)) names.add(n);
+    }
+    var extra = 1;
+    while (names.length < others) {
+      names.add('Neighbour ${extra++}');
+    }
+    return [if (mine) me, ...names];
+  }
+
+  /// Wall posts, pinned first, then newest first.
+  List<WallPost> wallFor(String treeId) => [...?_wall[treeId]]
+    ..sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+
+  /// Members can always post on their tree's wall; others only when they
+  /// stand under the tree.
+  bool canPostOnWall(RatschTree t) => adoptedTreeId == t.id || inReach(t);
+
   double distanceToM(RatschTree t) =>
       haversineM(userLocation.lat, userLocation.lon, t.lat, t.lon);
+
+  /// A tree can only be opened from the map when you stand this close to it
+  /// (same rule as the GPS check for gifts and care actions).
+  static const reachM = proximityM;
+
+  bool inReach(RatschTree t) => distanceToM(t) <= reachM;
+
+  /// Trees inside a lat/lon box (what the map shows).
+  ///
+  /// Backend: `GET /ratsch-trees?bbox=west,south,east,north`. Today this just
+  /// filters the in-memory mock list.
+  List<RatschTree> treesInBox({
+    required double south,
+    required double west,
+    required double north,
+    required double east,
+  }) => [
+    for (final t in trees)
+      if (t.lat >= south && t.lat <= north && t.lon >= west && t.lon <= east)
+        t,
+  ];
+
+  /// Moves the user. Real GPS updates (e.g. the `geolocator` package) and the
+  /// demo "walk here" both go through this.
+  void moveUser(LatLon p) {
+    userLocation = LatLon(
+      p.lat.clamp(munichSouth, munichNorth),
+      p.lon.clamp(munichWest, munichEast),
+    );
+    notifyListeners();
+  }
 
   RatschTree? get adoptedTree =>
       adoptedTreeId == null ? null : _byId[adoptedTreeId!];
@@ -242,6 +321,25 @@ class RatschStore extends ChangeNotifier {
     g.joined = true;
     g.going = math.max(g.going, 1);
     _gatherings.putIfAbsent(treeId, () => []).insert(0, g);
+    notifyListeners();
+  }
+
+  WallPost postToWall(String treeId, String text, {bool anonymous = false}) {
+    final post = WallPost(
+      id: 'w${++_postSeq}',
+      treeId: treeId,
+      author: anonymous ? 'Anonymous' : me,
+      text: text.trim(),
+      createdAt: now,
+    );
+    _wall.putIfAbsent(treeId, () => []).add(post);
+    notifyListeners();
+    return post;
+  }
+
+  void toggleLike(WallPost p) {
+    p.likedByMe = !p.likedByMe;
+    p.likes += p.likedByMe ? 1 : -1;
     notifyListeners();
   }
 
@@ -834,6 +932,67 @@ class RatschStore extends ChangeNotifier {
       'Resi',
       'Dear bakery around the corner: Korbinian needs you!',
       const Duration(days: 3),
+    );
+
+    void post(
+      RatschTree t,
+      String author,
+      String text,
+      Duration ago, {
+      int likes = 0,
+      bool pinned = false,
+    }) => _wall
+        .putIfAbsent(t.id, () => [])
+        .add(
+          WallPost(
+            id: 'w${++_postSeq}',
+            treeId: t.id,
+            author: author,
+            text: text,
+            createdAt: t0.subtract(ago),
+            likes: likes,
+            pinned: pinned,
+          ),
+        );
+
+    post(
+      stina,
+      'Sepp',
+      'Welcome to ${stina.name}! Picnics yes, carving no. Take your trash, '
+          'leave a story.',
+      const Duration(days: 40),
+      likes: 22,
+      pinned: true,
+    );
+    post(
+      stina,
+      'Jonas',
+      'Whoever left the sourdough tip in the tin — it worked! Danke!',
+      const Duration(minutes: 12),
+      likes: 18,
+    );
+    post(
+      stina,
+      'Marta',
+      'Sunday sketch meetup under ${stina.name} was magic. 6 strangers, 1 tree, '
+          'endless tea. Next one on the 14th?',
+      const Duration(hours: 3),
+      likes: 31,
+    );
+    post(
+      stina,
+      'Lena',
+      'Sat here during the storm last week. A stranger shared their umbrella '
+          'and we talked for an hour. This tree saw it all.',
+      const Duration(days: 1, hours: 2),
+      likes: 24,
+    );
+    post(
+      mia,
+      'Yuki',
+      'Bring your own instrument on Friday — we have two spare guitars.',
+      const Duration(hours: 20),
+      likes: 9,
     );
 
     _gatherings[stina.id] = [

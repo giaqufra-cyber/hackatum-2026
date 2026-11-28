@@ -4,6 +4,7 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/more_menu.dart';
 import '../widgets/munich_map.dart';
 import '../widgets/tree_illustration.dart';
 import 'give_flow_screen.dart';
@@ -12,10 +13,16 @@ import 'take_flow_screen.dart';
 /// Screen 2 — Tree profile: illustration with ornaments, facts, thirst,
 /// community, hanging gifts, partner shop, latest notes and "Unterm Baum".
 class TreeProfileScreen extends StatelessWidget {
-  const TreeProfileScreen({super.key, required this.treeId, this.onBack});
+  const TreeProfileScreen({
+    super.key,
+    required this.treeId,
+    this.onBack,
+    this.onOpenWall,
+  });
 
   final String treeId;
   final VoidCallback? onBack;
+  final VoidCallback? onOpenWall;
 
   void _give(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => GiveFlowScreen(treeId: treeId)),
@@ -71,6 +78,8 @@ class TreeProfileScreen extends StatelessWidget {
                           background: lit ? RatschColors.gold : Colors.white,
                           foreground: RatschColors.forestDark,
                         ),
+                        const SizedBox(width: 8),
+                        const MoreMenuButton(),
                       ],
                     ),
                   ),
@@ -233,6 +242,13 @@ class TreeProfileScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 22),
+                _Community(
+                  tree: t,
+                  members: store.membersFor(t),
+                  wallPosts: store.wallFor(t.id).length,
+                  onOpenWall: onOpenWall,
+                ),
+                const SizedBox(height: 22),
                 SectionHeader('Hanging gifts', icon: Icons.redeem),
                 const SizedBox(height: 8),
                 if (!t.hasPartner)
@@ -380,6 +396,166 @@ class TreeProfileScreen extends StatelessWidget {
               showToast(context, '${t.name} is now your tree');
             },
             child: const Text('Adopt'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Who is already part of the tree (everyone who adopted it).
+class _Community extends StatelessWidget {
+  const _Community({
+    required this.tree,
+    required this.members,
+    required this.wallPosts,
+    this.onOpenWall,
+  });
+  final RatschTree tree;
+  final List<String> members;
+  final int wallPosts;
+  final VoidCallback? onOpenWall;
+
+  static const _shown = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          'Community · ${members.length}',
+          icon: Icons.people_outline,
+          action: members.length > _shown ? 'See all' : null,
+          onAction: () => _showAll(context),
+        ),
+        const SizedBox(height: 8),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (members.isEmpty)
+                Text(
+                  'Nobody has adopted ${tree.name} yet. Be the first!',
+                  style: const TextStyle(fontSize: 12, color: RatschColors.muted),
+                )
+              else
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final m in members.take(_shown)) _Member(name: m),
+                    if (members.length > _shown)
+                      InkWell(
+                        onTap: () => _showAll(context),
+                        borderRadius: BorderRadius.circular(20),
+                        child: _Member(
+                          name: '+${members.length - _shown}',
+                          more: true,
+                        ),
+                      ),
+                  ],
+                ),
+              if (onOpenWall != null) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: onOpenWall,
+                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                  label: Text(
+                    'Message wall · $wallPosts '
+                    '${wallPosts == 1 ? 'story' : 'stories'}',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: RatschColors.forest,
+                    side: const BorderSide(color: RatschColors.line),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showAll(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: RatschColors.cream,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        maxChildSize: 0.9,
+        builder: (ctx, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            Text(
+              "${tree.name}'s community",
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            Text(
+              '${members.length} neighbours adopted ${tree.name}',
+              style: const TextStyle(fontSize: 12, color: RatschColors.muted),
+            ),
+            const SizedBox(height: 8),
+            for (final m in members)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Avatar(m, size: 34),
+                title: Text(
+                  m == 'You' ? 'You' : m,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: m == 'You' ? const Text('Your tree') : null,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Member extends StatelessWidget {
+  const _Member({required this.name, this.more = false});
+  final String name;
+  final bool more;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 48,
+      child: Column(
+        children: [
+          more
+              ? Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: RatschColors.mint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: RatschColors.forest,
+                    ),
+                  ),
+                )
+              : Avatar(name, size: 36),
+          const SizedBox(height: 4),
+          Text(
+            more ? 'more' : name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: RatschColors.muted),
           ),
         ],
       ),

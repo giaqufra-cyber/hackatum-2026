@@ -5,7 +5,9 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/more_menu.dart';
 import '../widgets/munich_map.dart';
+import '../widgets/walk_map.dart';
 
 enum MapFilter {
   all('All', null),
@@ -43,15 +45,14 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen>
     with SingleTickerProviderStateMixin {
-  final _transform = TransformationController();
+  final _map = WalkMapController();
   late final AnimationController _reveal = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2600),
     value: widget.playActivation ? 0 : 1,
   );
   MapFilter _filter = MapFilter.all;
-  MapGeometry? _geo;
-  bool _initialised = false;
+  bool _centred = false;
 
   @override
   void initState() {
@@ -60,13 +61,20 @@ class _MapScreenState extends State<MapScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_centred) {
+      _centred = true;
+      _map.jumpTo(RatschScope.read(context).userLocation);
+    }
+  }
+
+  @override
   void dispose() {
-    _transform.dispose();
+    _map.dispose();
     _reveal.dispose();
     super.dispose();
   }
-
-  double get _zoom => _transform.value.getMaxScaleOnAxis();
 
   TreeFilter? _treeFilter(RatschStore store) => switch (_filter) {
     MapFilter.all => null,
@@ -76,90 +84,49 @@ class _MapScreenState extends State<MapScreen>
     MapFilter.noPartner => (t) => !t.hasPartner,
   };
 
-  /// Zoom by [factor] around scene point [p].
-  void _zoomAt(Offset p, double factor, {Offset? viewportPoint}) {
-    final size = _geo!.size;
-    final target = (_zoom * factor).clamp(1.0, 40.0);
-    final v = viewportPoint ?? Offset(size.width / 2, size.height / 2);
-    _transform.value = Matrix4.identity()
-      ..setEntry(0, 0, target)
-      ..setEntry(1, 1, target)
-      ..setEntry(0, 3, v.dx - p.dx * target)
-      ..setEntry(1, 3, v.dy - p.dy * target);
-  }
+  void _centreOnMe(RatschStore store) =>
+      _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
 
-  void _focusTree(RatschStore store, RatschTree t, {double zoom = 9}) {
-    final p = _geo!.points[store.trees.indexOf(t)];
-    _zoomAt(
-      p,
-      zoom / _zoom,
-      viewportPoint: Offset(_geo!.size.width / 2, _geo!.size.height * 0.42),
-    );
+  void _show(RatschTree t) =>
+      _map.jumpTo(LatLon(t.lat, t.lon), metersPerPixel: 0.9);
+
+  /// Only called for trees in reach (the map and preview enforce it).
+  void _open(RatschTree t) {
     widget.onSelect(t.id);
+    widget.onOpenTree(t.id);
   }
 
-  void _onTap(RatschStore store, Offset scenePos) {
-    final zoom = _zoom;
-    if (zoom < MunichMapPainter.clusterBelowZoom && _reveal.value >= 1) {
-      _zoomAt(scenePos, 3);
-      return;
-    }
-    final i = _geo!.hit(scenePos, 16 / zoom);
-    if (i != null) widget.onSelect(store.trees[i].id);
-  }
-
-  void _replay() {
-    _transform.value = Matrix4.identity();
+  void _replay(RatschStore store) {
+    _centreOnMe(store);
     _reveal.forward(from: 0);
+  }
+
+  static RatschTree _nearest(RatschStore store) {
+    var best = store.trees.first;
+    var bestD = double.infinity;
+    for (final t in store.trees) {
+      final d = store.distanceToM(t);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
   }
 
   @override
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
-    final selected = widget.selectedId == null
-        ? null
-        : store.tree(widget.selectedId!);
-    final nearest = store.demoTree;
+    final nearest = _nearest(store);
 
     return Stack(
       children: [
         Positioned.fill(
-          child: LayoutBuilder(
-            builder: (context, c) {
-              final size = c.biggest;
-              if (_geo?.size != size) _geo = MapGeometry(store, size);
-              if (!_initialised) {
-                _initialised = true;
-                final center = _geo!.projection.project(48.142, 11.565);
-                _transform.value = Matrix4.identity()
-                  ..setEntry(0, 0, 1.6)
-                  ..setEntry(1, 1, 1.6)
-                  ..setEntry(0, 3, size.width / 2 - center.dx * 1.6)
-                  ..setEntry(1, 3, size.height * 0.45 - center.dy * 1.6);
-              }
-              return InteractiveViewer(
-                transformationController: _transform,
-                minScale: 1,
-                maxScale: 40,
-                boundaryMargin: EdgeInsets.all(size.shortestSide * 0.3),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (d) => _onTap(store, d.localPosition),
-                  child: CustomPaint(
-                    size: size,
-                    painter: MunichMapPainter(
-                      store: store,
-                      points: _geo!.points,
-                      order: _geo!.order,
-                      transform: _transform,
-                      revealAnimation: _reveal,
-                      filter: _treeFilter(store),
-                      selectedId: widget.selectedId,
-                    ),
-                  ),
-                ),
-              );
-            },
+          child: WalkMap(
+            controller: _map,
+            reveal: _reveal,
+            filter: _treeFilter(store),
+            onOpenTree: _open,
           ),
         ),
         SafeArea(
@@ -201,23 +168,37 @@ class _MapScreenState extends State<MapScreen>
                     children: [
                       CircleIconButton(
                         icon: Icons.my_location,
-                        tooltip: 'Nearest Ratsch-Baum',
+                        tooltip: 'Back to you',
                         color: RatschColors.forest,
-                        onTap: () => _focusTree(store, nearest),
+                        onTap: () => _centreOnMe(store),
+                      ),
+                      const SizedBox(height: 8),
+                      CircleIconButton(
+                        icon: Icons.add,
+                        tooltip: 'Zoom in',
+                        color: RatschColors.forest,
+                        onTap: () => _map.zoomBy(2),
+                      ),
+                      const SizedBox(height: 8),
+                      CircleIconButton(
+                        icon: Icons.remove,
+                        tooltip: 'Zoom out',
+                        color: RatschColors.forest,
+                        onTap: () => _map.zoomBy(0.5),
                       ),
                       const SizedBox(height: 8),
                       CircleIconButton(
                         icon: Icons.zoom_out_map,
                         tooltip: 'Whole city',
                         color: RatschColors.forest,
-                        onTap: () => _transform.value = Matrix4.identity(),
+                        onTap: _map.showWholeCity,
                       ),
                       const SizedBox(height: 8),
                       CircleIconButton(
                         icon: Icons.replay,
                         tooltip: 'Replay activation',
                         color: RatschColors.forest,
-                        onTap: _replay,
+                        onTap: () => _replay(store),
                       ),
                     ],
                   ),
@@ -237,9 +218,10 @@ class _MapScreenState extends State<MapScreen>
               const _Legend(),
               const SizedBox(height: 8),
               _TreePreview(
-                tree: selected ?? nearest,
-                isNearest: selected == null || selected == nearest,
-                onOpen: () => widget.onOpenTree((selected ?? nearest).id),
+                tree: nearest,
+                inReach: store.inReach(nearest),
+                onOpen: () => _open(nearest),
+                onShow: () => _show(nearest),
               ),
             ],
           ),
@@ -258,7 +240,7 @@ class _MapScreenState extends State<MapScreen>
         steps: store.selectionFunnel,
         onReplay: () {
           Navigator.pop(ctx);
-          _replay();
+          _replay(store);
         },
       ),
     );
@@ -323,6 +305,7 @@ class _Header extends StatelessWidget {
               visualDensity: VisualDensity.compact,
             ),
           ),
+          const MoreMenuButton(background: Colors.transparent),
         ],
       ),
     );
@@ -446,12 +429,16 @@ class _Legend extends StatelessWidget {
 class _TreePreview extends StatelessWidget {
   const _TreePreview({
     required this.tree,
-    required this.isNearest,
+    required this.inReach,
     required this.onOpen,
+    required this.onShow,
   });
   final RatschTree tree;
-  final bool isNearest;
+
+  /// Opening is only allowed when you stand at the tree.
+  final bool inReach;
   final VoidCallback onOpen;
+  final VoidCallback onShow;
 
   @override
   Widget build(BuildContext context) {
@@ -466,7 +453,7 @@ class _TreePreview extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: onOpen,
+        onTap: inReach ? onOpen : onShow,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -494,9 +481,9 @@ class _TreePreview extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isNearest
-                              ? 'Your nearest Ratsch-Baum'
-                              : tree.district,
+                          inReach
+                              ? "You're at this Ratsch-Baum"
+                              : 'Your nearest Ratsch-Baum',
                           style: const TextStyle(
                             fontSize: 11,
                             color: RatschColors.muted,
@@ -519,16 +506,51 @@ class _TreePreview extends StatelessWidget {
                       ],
                     ),
                   ),
-                  FilledButton(
-                    onPressed: onOpen,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: RatschColors.forest,
-                      shape: const StadiumBorder(),
+                  if (inReach)
+                    FilledButton(
+                      onPressed: onOpen,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: RatschColors.forest,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text('Open'),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: onShow,
+                      icon: const Icon(Icons.near_me, size: 16),
+                      label: const Text('Show'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: RatschColors.forest,
+                        shape: const StadiumBorder(),
+                        side: const BorderSide(color: RatschColors.line),
+                      ),
                     ),
-                    child: const Text('Open'),
-                  ),
                 ],
               ),
+              if (!inReach) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.lock_outline,
+                      size: 14,
+                      color: RatschColors.warn,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Walk within ${RatschStore.reachM.round()} m to open it. '
+                        'Demo: long-press the map to walk there.',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: RatschColors.warn,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 10),
               Wrap(
                 spacing: 6,

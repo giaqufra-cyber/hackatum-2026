@@ -11,8 +11,8 @@ class RatschNavItem {
 const ratschNavItems = [
   RatschNavItem('Map', Icons.map_outlined),
   RatschNavItem('Tree', Icons.park_outlined),
+  RatschNavItem('Wall', Icons.chat_bubble_outline),
   RatschNavItem('Shop', Icons.storefront_outlined),
-  RatschNavItem('City', Icons.insights_outlined),
 ];
 
 /// Bottom navigation: selected tab gets a filled forest pill and a dot.
