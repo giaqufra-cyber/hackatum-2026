@@ -54,6 +54,7 @@ class _MapScreenState extends State<MapScreen>
   );
   MapFilter _filter = MapFilter.all;
   bool _centred = false;
+  bool _centredOnGps = false;
 
   @override
   void initState() {
@@ -121,6 +122,13 @@ class _MapScreenState extends State<MapScreen>
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final nearest = _nearest(store);
+    if (store.gpsLive && !_centredOnGps) {
+      // First real GPS fix: jump to where the phone actually is.
+      _centredOnGps = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => mounted ? _map.jumpTo(store.userLocation) : null,
+      );
+    }
 
     return Stack(
       children: [

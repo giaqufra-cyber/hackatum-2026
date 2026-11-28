@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
@@ -207,6 +208,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
       const SizedBox(height: 12),
       ProximityGate(
         treeName: t.name,
+        treeLocation: LatLon(t.lat, t.lon),
         onChanged: (inside) => setState(() => _atTree = inside),
       ),
       const SizedBox(height: 12),

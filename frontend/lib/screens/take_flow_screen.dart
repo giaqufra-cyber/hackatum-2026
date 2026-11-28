@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
@@ -104,6 +105,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
         ] else ...[
           ProximityGate(
             treeName: t.name,
+            treeLocation: LatLon(t.lat, t.lon),
             onChanged: (inside) => setState(() => _atTree = inside),
           ),
           const SizedBox(height: 16),

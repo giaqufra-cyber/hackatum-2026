@@ -17,7 +17,8 @@ import math
 import struct
 import sys
 
-SOUTH, WEST, NORTH, EAST = 48.00, 11.30, 48.30, 11.80
+# Greater Munich area (Freising/Dachau … Starnberg, Fürstenfeldbruck … Ebersberg).
+SOUTH, WEST, NORTH, EAST = 47.95, 11.15, 48.42, 12.00
 KX = 111320 * math.cos(math.radians(48.137))
 KY = 111200
 
@@ -149,9 +150,14 @@ def quant(pts):
     return [p for i, p in enumerate(out) if i == 0 or p != out[i - 1]]
 
 
-def main(src, dst):
-    with open(src, encoding='utf-8') as f:
-        elements = json.load(f)['elements']
+def main(srcs, dst):
+    elements, seen = [], set()
+    for src in srcs:
+        with open(src, encoding='utf-8') as f:
+            for e in json.load(f)['elements']:
+                if (e['type'], e['id']) not in seen:
+                    seen.add((e['type'], e['id']))
+                    elements.append(e)
     features = []  # (class, [ring])
     for e in elements:
         t = e.get('tags', {})
@@ -212,4 +218,4 @@ def main(src, dst):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1:-1], sys.argv[-1])

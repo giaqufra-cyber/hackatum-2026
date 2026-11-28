@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'data/auth.dart';
 import 'data/data_trees.dart';
+import 'data/location.dart';
 import 'data/store.dart';
 import 'screens/login_screen.dart';
 import 'screens/map_screen.dart';
@@ -17,6 +18,8 @@ void main() {
   // visible area); as guest it shows the mock trees.
   final store = RatschStore(remote: DataTreeStore(auth.api));
   runApp(RatschApp(store: store, auth: auth));
+  // Use the phone's real GPS position (falls back to the demo position).
+  GpsTracker(store).start();
 }
 
 class RatschApp extends StatelessWidget {

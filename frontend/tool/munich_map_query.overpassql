@@ -1,4 +1,4 @@
-[out:json][timeout:300][bbox:48.050,11.350,48.256,11.735];
+[out:json][timeout:600][maxsize:1073741824][bbox:47.950,11.150,48.420,12.000];
 (
   way[highway~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|residential|unclassified|living_street|pedestrian)$"];
   way[railway~"^(rail|light_rail|subway)$"][!tunnel];

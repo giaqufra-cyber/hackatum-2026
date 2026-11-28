@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Backend API and 3D tree models. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Real GPS position (geolocator). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Plain http is needed for the local backend (http://10.0.2.2:5001 on the
          emulator) and for model_viewer_plus, which serves models to its
          WebView from http://127.0.0.1. -->

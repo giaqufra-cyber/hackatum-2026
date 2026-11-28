@@ -2,7 +2,7 @@ import 'package:web/web.dart' as web;
 
 const _key = 'ratsch_auth_token';
 
-String? readToken() {
+Future<String?> readToken() async {
   try {
     return web.window.localStorage.getItem(_key);
   } catch (_) {
@@ -10,7 +10,7 @@ String? readToken() {
   }
 }
 
-void writeToken(String? token) {
+Future<void> writeToken(String? token) async {
   try {
     if (token == null) {
       web.window.localStorage.removeItem(_key);
