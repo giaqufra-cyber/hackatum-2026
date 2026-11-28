@@ -467,6 +467,10 @@ All gifts of a tree, newest first. Hanging things are the `thing` gifts with `cl
 
 The gifts you gave, newest first.
 
+### `GET /me/stats`
+
+Counts for your profile: `{"gifts_given": 5, "care_actions": 2, "wall_posts": 3}`. `gifts_given` counts all your gifts (anonymous ones included), `care_actions` the care actions among them (reports don't count), `wall_posts` your messages on tree walls.
+
 ### `POST /gifts/<id>/claim`
 
 Take a hanging thing. Response `201`: the claim with its `code` and the `gift`, including the note. Errors: `400` not a thing · `404` gift not found · `409` already taken · `429` you already took a gift in the last 7 days.

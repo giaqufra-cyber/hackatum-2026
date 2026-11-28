@@ -375,3 +375,16 @@ class Gathering {
   int going;
   bool joined = false;
 }
+
+/// What one person has contributed (profile card).
+class UserStats {
+  const UserStats({
+    required this.giftsGiven,
+    required this.careActions,
+    required this.wallPosts,
+  });
+
+  final int giftsGiven;
+  final int careActions;
+  final int wallPosts;
+}

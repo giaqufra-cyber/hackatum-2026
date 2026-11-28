@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from auth import current_user
-from db import Claim, Gift, Tree, db
+from db import Claim, Gift, Message, Tree, db
 
 bp = Blueprint("gifts", __name__)
 
@@ -112,6 +112,19 @@ def my_gifts():
     gifts = (_gift_query().filter_by(author_id=current_user().id)
              .order_by(Gift.created_at.desc(), Gift.id.desc()).all())
     return [g.to_dict(current_user()) for g in gifts]
+
+
+@bp.get("/me/stats")
+def my_stats():
+    """Counts for the profile card: gifts you gave (all tiers, anonymous ones
+    included), the care actions among them and your wall posts."""
+    user_id = current_user().id
+    gifts = Gift.query.filter_by(author_id=user_id)
+    return {
+        "gifts_given": gifts.count(),
+        "care_actions": gifts.filter(Gift.care.isnot(None)).count(),
+        "wall_posts": Message.query.filter_by(author_id=user_id).count(),
+    }
 
 
 @bp.post("/gifts/<int:gift_id>/claim")

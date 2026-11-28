@@ -181,6 +181,11 @@ class ApiClient {
     return json.cast<Map<String, dynamic>>();
   }
 
+  /// `GET /me/stats` → `{gifts_given, care_actions, wall_posts}` for the
+  /// profile card.
+  Future<Map<String, dynamic>> myStats() async =>
+      await _send('GET', '/me/stats') as Map<String, dynamic>;
+
   /// `POST /me/claims/reset` — demo helper that lifts your weekly limit.
   Future<void> resetWeeklyLimit() async {
     await _send('POST', '/me/claims/reset');

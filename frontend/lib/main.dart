@@ -23,6 +23,8 @@ void main() {
         .catchError((Object _) {}); // offline: keep the local state
     // The gift you last took (weekly limit, your code).
     if (auth.isSignedIn) store.syncClaims().catchError((Object _) {});
+    // Profile stats belong to the user: fetch them again for the new one.
+    store.clearStats();
   });
   runApp(RatschApp(store: store, auth: auth));
   // Use the phone's real GPS position (falls back to the demo position).

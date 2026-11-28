@@ -682,6 +682,59 @@ class RatschStore extends ChangeNotifier {
   RatschTree? get adoptedTree =>
       adoptedTreeId == null ? null : _byId[adoptedTreeId!];
 
+  /// Your counts from the backend (`GET /me/stats`), null until loaded.
+  UserStats? _remoteStats;
+  bool _statsLoading = false;
+
+  /// What you have contributed, for the profile card.
+  ///
+  /// Logged in: `GET /me/stats`, fetched once and again after you give or
+  /// post (safe to call from `build`, the store notifies when it arrives;
+  /// null while loading). Guest: counted from the gifts and posts in memory.
+  UserStats? get myStats {
+    if (!usesRemote) {
+      final gifts = _gifts.where((g) => g.author == me).toList();
+      return UserStats(
+        giftsGiven: gifts.length,
+        careActions: gifts.where((g) => g.isCare).length,
+        wallPosts: _wall.values
+            .expand((posts) => posts)
+            .where((p) => p.author == me)
+            .length,
+      );
+    }
+    if (_remoteStats == null) _loadStats();
+    return _remoteStats;
+  }
+
+  /// Fetches your stats again (after giving, posting or deleting a post).
+  void _refreshStats() {
+    if (usesRemote) _loadStats();
+  }
+
+  Future<void> _loadStats() async {
+    if (_statsLoading) return;
+    _statsLoading = true;
+    try {
+      final json = await remote!.api.myStats();
+      _remoteStats = UserStats(
+        giftsGiven: json['gifts_given'] as int? ?? 0,
+        careActions: json['care_actions'] as int? ?? 0,
+        wallPosts: json['wall_posts'] as int? ?? 0,
+      );
+      notifyListeners();
+    } on ApiException {
+      // offline: keep what we have
+    } finally {
+      _statsLoading = false;
+    }
+  }
+
+  /// Forget the backend stats (another user logged in).
+  void clearStats() {
+    _remoteStats = null;
+  }
+
   /// Time left until this person may take the next hanging gift.
   Duration? get claimCooldownLeft {
     final last = lastClaimAt;
@@ -806,6 +859,7 @@ class RatschStore extends ChangeNotifier {
       if (gift == null) throw StateError('Unexpected gift from the server');
       _putRemote(gift);
       if (care == CareAction.water) t.thirsty = false;
+      _refreshStats();
       notifyListeners();
       return gift;
     }
@@ -1006,6 +1060,7 @@ class RatschStore extends ChangeNotifier {
       list.add(post);
       // Your own post is not "new" for you.
       if (allSeen) _wallSeenId[treeId] = _newestWallId(treeId);
+      _refreshStats();
       notifyListeners();
       return post;
     }
@@ -1026,6 +1081,7 @@ class RatschStore extends ChangeNotifier {
   Future<void> deleteWallPost(WallPost p) async {
     if (p.backendId != null) await remote!.api.deleteMessage(p.backendId!);
     _wall[p.treeId]?.remove(p);
+    if (p.backendId != null) _refreshStats();
     notifyListeners();
   }
 

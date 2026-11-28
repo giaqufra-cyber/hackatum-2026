@@ -135,8 +135,6 @@ class TreeProfileScreen extends StatelessWidget {
                             TreeWeatherView(
                               key: ValueKey('weather-${t.backendId}'),
                               backendId: t.backendId!,
-                              lat: t.lat,
-                              lon: t.lon,
                               fallback: illustration,
                             )
                           else
