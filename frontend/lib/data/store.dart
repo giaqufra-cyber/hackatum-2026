@@ -1,0 +1,897 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import 'geo.dart';
+import 'models.dart';
+
+/// In-memory app state with mock data. Every method here maps to one backend
+/// endpoint proposed in BACKEND_PROPOSAL.md, so it can be swapped for HTTP
+/// calls later without touching the screens.
+class RatschStore extends ChangeNotifier {
+  RatschStore({this.simulateGps = true, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now {
+    _seed();
+  }
+
+  /// Rules from the brief.
+  static const proximityM = 15.0;
+  static const partnerRadiusM = 300.0;
+  static const lightUpThreshold = 12;
+  static const claimCooldown = Duration(days: 7);
+  static const confirmationsForBonus = 3;
+
+  /// Animate a walk towards the tree in GPS checks (off in tests).
+  final bool simulateGps;
+  final DateTime Function() _clock;
+  DateTime get now => _clock();
+
+  final String me = 'You';
+
+  late final List<RatschTree> trees;
+  final Map<String, RatschTree> _byId = {};
+  late final List<PartnerShop> shops;
+  final Map<String, PartnerShop> _shopById = {};
+  final List<Gift> _gifts = [];
+  final Map<String, List<Gathering>> _gatherings = {};
+  final _rnd = math.Random();
+  int _giftSeq = 0;
+
+  /// The demo tree everything starts on.
+  late final RatschTree demoTree;
+
+  /// Mock user position (a few dozen metres from the demo tree).
+  late LatLon userLocation;
+
+  String? adoptedTreeId;
+  DateTime? lastClaimAt;
+  Claim? myLastClaim;
+
+  /// Selection funnel for the algorithm showcase.
+  late final List<SelectionStep> selectionFunnel;
+
+  // ---------------------------------------------------------------------------
+  // Queries
+  // ---------------------------------------------------------------------------
+
+  RatschTree tree(String id) => _byId[id]!;
+  PartnerShop shop(String id) => _shopById[id]!;
+
+  List<PartnerShop> shopsFor(RatschTree t) => [
+    for (final id in t.shopIds) _shopById[id]!,
+  ];
+
+  List<Gift> giftsFor(String treeId) =>
+      _gifts.where((g) => g.treeId == treeId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<Gift> hangingFor(String treeId) =>
+      giftsFor(treeId).where((g) => g.isHanging).toList();
+
+  List<Gift> notesFor(String treeId) =>
+      giftsFor(treeId).where((g) => g.note.trim().isNotEmpty).toList();
+
+  int bonusOrnaments(String treeId) => _gifts
+      .where(
+        (g) =>
+            g.treeId == treeId &&
+            g.isCare &&
+            g.confirmations >= confirmationsForBonus,
+      )
+      .length;
+
+  /// Each gift = 1 ornament, plus a bonus for peer-confirmed care actions.
+  int ornaments(RatschTree t) =>
+      t.baseOrnaments +
+      _gifts.where((g) => g.treeId == t.id).length +
+      bonusOrnaments(t.id);
+
+  bool isLit(RatschTree t) => ornaments(t) >= lightUpThreshold;
+
+  /// One colour per ornament, oldest first (newest gift last).
+  List<Color> ornamentColors(RatschTree t) {
+    const palette = [
+      Color(0xFFC8553D),
+      Color(0xFFE0A93B),
+      Color(0xFF4A8FC9),
+      Color(0xFFB07CC6),
+    ];
+    return [
+      for (var i = 0; i < t.baseOrnaments; i++) palette[i % palette.length],
+      for (var i = 0; i < bonusOrnaments(t.id); i++) const Color(0xFFF2C14E),
+      for (final g in giftsFor(t.id).reversed) g.tier.color,
+    ];
+  }
+
+  /// 0 = quiet, 1 = some, 2 = active, 3 = lit up.
+  int activityLevel(RatschTree t) {
+    final o = ornaments(t);
+    if (o >= lightUpThreshold) return 3;
+    if (o >= 5) return 2;
+    if (o >= 1) return 1;
+    return 0;
+  }
+
+  List<Gathering> gatheringsFor(String treeId) =>
+      _gatherings[treeId] ?? const [];
+
+  double distanceToM(RatschTree t) =>
+      haversineM(userLocation.lat, userLocation.lon, t.lat, t.lon);
+
+  RatschTree? get adoptedTree =>
+      adoptedTreeId == null ? null : _byId[adoptedTreeId!];
+
+  /// Time left until this person may take the next hanging gift.
+  Duration? get claimCooldownLeft {
+    final last = lastClaimAt;
+    if (last == null) return null;
+    final left = last.add(claimCooldown).difference(now);
+    return left.isNegative ? null : left;
+  }
+
+  Claim? findClaim(String code) {
+    final normalized = normalizeCode(code);
+    for (final g in _gifts) {
+      final c = g.claim;
+      if (c != null && normalizeCode(c.code) == normalized) return c;
+    }
+    return null;
+  }
+
+  /// Thing gifts linked to a shop within the last 7 days.
+  List<Gift> weekGiftsForShop(String shopId) {
+    final since = now.subtract(const Duration(days: 7));
+    return _gifts
+        .where((g) => g.shopId == shopId && g.createdAt.isAfter(since))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
+
+  void adopt(String treeId) {
+    final old = adoptedTree;
+    if (old != null) old.communitySize = math.max(0, old.communitySize - 1);
+    adoptedTreeId = treeId;
+    tree(treeId).communitySize++;
+    notifyListeners();
+  }
+
+  Gift give({
+    required String treeId,
+    required GiftTier tier,
+    required String note,
+    bool anonymous = false,
+    ThingItem? item,
+    String? shopId,
+    CareAction? care,
+    ReportType? report,
+    bool hasPhoto = false,
+  }) {
+    final t = tree(treeId);
+    if (tier == GiftTier.thing && !t.hasPartner) {
+      throw StateError('${t.name} has no partner shop yet');
+    }
+    final gift = Gift(
+      id: 'g${++_giftSeq}',
+      treeId: treeId,
+      tier: tier,
+      author: anonymous ? 'Anonymous' : me,
+      note: note.trim(),
+      createdAt: now,
+      item: item,
+      shopId: shopId,
+      care: care,
+      report: report,
+      hasPhoto: hasPhoto,
+    );
+    _gifts.add(gift);
+    if (care == CareAction.water) t.thirsty = false;
+    notifyListeners();
+    return gift;
+  }
+
+  /// Takes a hanging gift: 1 per person per week, code valid for 30 minutes.
+  Claim take(String giftId) {
+    if (claimCooldownLeft != null) {
+      throw StateError('Only one hanging gift per week');
+    }
+    final gift = _gifts.firstWhere((g) => g.id == giftId);
+    if (!gift.isHanging) throw StateError('This gift was already taken');
+    final claim = Claim(code: _newCode(), gift: gift, createdAt: now);
+    gift.claim = claim;
+    lastClaimAt = now;
+    myLastClaim = claim;
+    notifyListeners();
+    return claim;
+  }
+
+  /// Merchant side: mark a code as redeemed at [shopId].
+  (RedeemStatus, Claim?) redeem(String code, String shopId) {
+    final claim = findClaim(code);
+    if (claim == null) return (RedeemStatus.unknown, null);
+    if (claim.gift.shopId != shopId) return (RedeemStatus.wrongShop, claim);
+    if (claim.redeemed) return (RedeemStatus.alreadyRedeemed, claim);
+    if (claim.isExpired(now)) return (RedeemStatus.expired, claim);
+    claim.redeemedAt = now;
+    notifyListeners();
+    return (RedeemStatus.ok, claim);
+  }
+
+  /// Peer validation of a care photo.
+  void review(Gift gift, {required bool confirm}) {
+    if (gift.reviewedByMe) return;
+    gift.reviewedByMe = true;
+    if (confirm) {
+      gift.confirmations++;
+    } else {
+      gift.flags++;
+    }
+    notifyListeners();
+  }
+
+  void toggleJoin(Gathering g) {
+    g.joined = !g.joined;
+    g.going += g.joined ? 1 : -1;
+    notifyListeners();
+  }
+
+  void addGathering(String treeId, Gathering g) {
+    g.joined = true;
+    g.going = math.max(g.going, 1);
+    _gatherings.putIfAbsent(treeId, () => []).insert(0, g);
+    notifyListeners();
+  }
+
+  /// Demo helper: lets the second phone take another gift.
+  void resetWeeklyLimit() {
+    lastClaimAt = null;
+    notifyListeners();
+  }
+
+  static String normalizeCode(String code) => code
+      .toUpperCase()
+      .replaceAll(RegExp(r'[^A-Z0-9]'), '')
+      .replaceFirst(RegExp(r'^RB'), '');
+
+  String _newCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    while (true) {
+      final s = List.generate(
+        6,
+        (_) => alphabet[_rnd.nextInt(alphabet.length)],
+      ).join();
+      final code = 'RB-${s.substring(0, 3)}-${s.substring(3)}';
+      if (findClaim(code) == null) return code;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // City dashboard
+  // ---------------------------------------------------------------------------
+
+  List<Gift> get giftsThisWeek {
+    final since = now.subtract(const Duration(days: 7));
+    return _gifts.where((g) => g.createdAt.isAfter(since)).toList();
+  }
+
+  /// Gifts per district this week: mock history + live gifts.
+  Map<String, int> giftsByDistrict() {
+    final result = <String, int>{for (final d in districts) d.name: 0};
+    for (final t in trees) {
+      result[t.district] =
+          result[t.district]! + (t.baseOrnaments * 0.35).round();
+    }
+    for (final g in giftsThisWeek) {
+      final d = tree(g.treeId).district;
+      result[d] = result[d]! + 1;
+    }
+    return result;
+  }
+
+  Map<ReportType, int> reportsByType() {
+    final result = {for (final r in ReportType.values) r: 0};
+    // Mock history from the rest of the city.
+    const history = {
+      ReportType.fullBin: 214,
+      ReportType.noise: 61,
+      ReportType.crowding: 38,
+      ReportType.damage: 97,
+    };
+    history.forEach((k, v) => result[k] = v);
+    for (final g in _gifts) {
+      if (g.report != null) result[g.report!] = result[g.report!]! + 1;
+    }
+    return result;
+  }
+
+  int get treesWithoutPartner => trees.where((t) => !t.hasPartner).length;
+  int get activeCommunities => trees.where((t) => ornaments(t) >= 5).length;
+  int get litTrees => trees.where(isLit).length;
+  int get notesCount =>
+      _gifts.where((g) => g.note.isNotEmpty).length + 1843; // + mock history
+
+  /// Share of hanging gifts that were redeemed (mock history + live).
+  double get redeemedShare {
+    final things = _gifts.where((g) => g.tier == GiftTier.thing).toList();
+    final redeemed = things.where((g) => g.claim?.redeemed ?? false).length;
+    return (redeemed + 412) / (things.length + 517);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mock data
+  // ---------------------------------------------------------------------------
+
+  void _seed() {
+    final rnd = math.Random(7);
+    final positions = selectRatschTrees();
+
+    const species = [
+      ('Linden', 'Tilia cordata'),
+      ('Chestnut', 'Aesculus hippocastanum'),
+      ('Plane', 'Platanus × hispanica'),
+      ('Maple', 'Acer platanoides'),
+      ('Oak', 'Quercus robur'),
+      ('Beech', 'Fagus sylvatica'),
+      ('Ash', 'Fraxinus excelsior'),
+      ('Hornbeam', 'Carpinus betulus'),
+    ];
+    const names = [
+      'Vroni',
+      'Sepp',
+      'Resi',
+      'Wastl',
+      'Kathi',
+      'Gustl',
+      'Burgi',
+      'Hias',
+      'Loisl',
+      'Zenzi',
+      'Toni',
+      'Leni',
+      'Xaver',
+      'Wiggerl',
+      'Fanny',
+      'Schorsch',
+      'Moni',
+      'Beni',
+      'Rosl',
+      'Ferdl',
+      'Gretl',
+      'Quirin',
+      'Hanni',
+      'Lorenz',
+      'Traudl',
+      'Maxl',
+      'Afra',
+      'Bartl',
+      'Kreszenz',
+      'Vinzenz',
+      'Walburga',
+      'Gori',
+    ];
+
+    trees = [];
+    for (var i = 0; i < positions.length; i++) {
+      final p = positions[i];
+      final (sp, latin) = species[rnd.nextInt(species.length)];
+      final roll = rnd.nextDouble();
+      final base = roll < 0.58
+          ? 0
+          : roll < 0.84
+          ? 1 + rnd.nextInt(4)
+          : roll < 0.97
+          ? 5 + rnd.nextInt(7)
+          : 12 + rnd.nextInt(10);
+      final t = RatschTree(
+        id: 'RB-${(i + 1).toString().padLeft(4, '0')}',
+        name: names[rnd.nextInt(names.length)],
+        species: sp,
+        latin: latin,
+        lat: p.lat,
+        lon: p.lon,
+        district: nearestDistrict(p.lat, p.lon),
+        ageYears: 40 + rnd.nextInt(140),
+        heightM: 10 + rnd.nextInt(22),
+        communitySize: base * 2 + rnd.nextInt(7),
+        baseOrnaments: base,
+        thirsty: rnd.nextDouble() < 0.3,
+      );
+      trees.add(t);
+      _byId[t.id] = t;
+    }
+
+    RatschTree pilot(
+      double lat,
+      double lon, {
+      required String name,
+      required String species,
+      required String latin,
+      required int age,
+      required int height,
+      required int community,
+      required int base,
+      required bool thirsty,
+      required String place,
+      required String story,
+    }) {
+      var best = trees.first;
+      var bestD = double.infinity;
+      for (final t in trees) {
+        final d = haversineM(lat, lon, t.lat, t.lon);
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+      best
+        ..name = name
+        ..species = species
+        ..latin = latin
+        ..ageYears = age
+        ..heightM = height
+        ..communitySize = community
+        ..baseOrnaments = base
+        ..thirsty = thirsty
+        ..place = place
+        ..story = story;
+      return best;
+    }
+
+    demoTree = pilot(
+      48.1497,
+      11.5695,
+      name: 'Stina',
+      species: 'Beech',
+      latin: 'Fagus sylvatica',
+      age: 120,
+      height: 18,
+      community: 23,
+      base: 0,
+      thirsty: true,
+      place: 'Maxvorstadt, near the Pinakotheken',
+      story:
+          'Planted around 1904. She survived two wars, one lightning '
+          'strike and countless student summers. Neighbours meet on the '
+          'bench beneath her.',
+    );
+    final ottilie = pilot(
+      48.1532,
+      11.5795,
+      name: 'Ottilie',
+      species: 'Oak',
+      latin: 'Quercus robur',
+      age: 210,
+      height: 24,
+      community: 14,
+      base: 6,
+      thirsty: false,
+      place: 'Maxvorstadt, Amalienstraße',
+      story:
+          'The oldest oak in the quarter. Kids have climbed her lowest '
+          'branch for generations — the bark there is polished smooth.',
+    );
+    final mia = pilot(
+      48.1462,
+      11.5622,
+      name: 'Mia',
+      species: 'Maple',
+      latin: 'Acer platanoides',
+      age: 65,
+      height: 14,
+      community: 31,
+      base: 14,
+      thirsty: false,
+      place: 'Maxvorstadt, Königsplatz',
+      story:
+          'Turns the whole square orange in October. Fully decorated and '
+          'home to a Friday guitar circle.',
+    );
+    final luis = pilot(
+      48.1558,
+      11.5640,
+      name: 'Luis',
+      species: 'Linden',
+      latin: 'Tilia cordata',
+      age: 90,
+      height: 20,
+      community: 9,
+      base: 2,
+      thirsty: true,
+      place: 'Maxvorstadt, Josephsplatz',
+      story:
+          'Smells of honey in June. Bees love him, and so do the people '
+          'napping in his shade.',
+    );
+    final korbinian = pilot(
+      48.1150,
+      11.5450,
+      name: 'Korbinian',
+      species: 'Chestnut',
+      latin: 'Aesculus hippocastanum',
+      age: 75,
+      height: 19,
+      community: 6,
+      base: 3,
+      thirsty: false,
+      place: 'Sendling, Gotzinger Platz',
+      story:
+          'Showers the square with conkers every autumn. Still looking for '
+          'a bakery or kiosk to partner with.',
+    );
+
+    userLocation = offsetM(demoTree.lat, demoTree.lon, 12, -38);
+
+    _seedShops([demoTree, ottilie, mia, luis]);
+    for (final t in trees) {
+      for (final s in shops) {
+        if (haversineM(t.lat, t.lon, s.lat, s.lon) <= partnerRadiusM) {
+          t.shopIds.add(s.id);
+        }
+      }
+      t.shopIds.sort(
+        (a, b) => haversineM(
+          t.lat,
+          t.lon,
+          shop(a).lat,
+          shop(a).lon,
+        ).compareTo(haversineM(t.lat, t.lon, shop(b).lat, shop(b).lon)),
+      );
+    }
+    assert(korbinian.shopIds.isEmpty);
+
+    _seedGifts(demoTree, ottilie, mia, luis, korbinian);
+
+    selectionFunnel = [
+      const SelectionStep(
+        'All mapped trees',
+        'OpenStreetMap + city register',
+        186420,
+      ),
+      const SelectionStep(
+        'On public ground',
+        'Streets, squares, city parks',
+        121935,
+      ),
+      const SelectionStep(
+        'Enough open space',
+        'Not on a road edge or narrow pavement',
+        48210,
+      ),
+      const SelectionStep('Large, healthy, older', 'Better "character"', 19874),
+      SelectionStep(
+        '≥300 m apart',
+        'One every ~5 minutes\' walk',
+        trees.length,
+      ),
+    ];
+  }
+
+  void _seedShops(List<RatschTree> anchors) {
+    final [stina, ottilie, mia, luis] = anchors;
+    const center = LatLon(48.1500, 11.5700);
+    const streets = [
+      'Theresienstr.',
+      'Amalienstr.',
+      'Schellingstr.',
+      'Barer Str.',
+      'Gabelsbergerstr.',
+      'Augustenstr.',
+      'Türkenstr.',
+      'Arcisstr.',
+    ];
+    const kindItems = {
+      ShopKind.bakery: [ThingItem.brezn, ThingItem.coffee],
+      ShopKind.cafe: [ThingItem.coffee, ThingItem.water, ThingItem.brezn],
+      ShopKind.kiosk: [ThingItem.water, ThingItem.beer, ThingItem.brezn],
+    };
+
+    PartnerShop make(int i, String name, ShopKind kind, LatLon p) =>
+        PartnerShop(
+          id: 's${i + 1}',
+          name: name,
+          kind: kind,
+          address: '${streets[i % streets.length]} ${12 + i * 3}, Maxvorstadt',
+          lat: p.lat,
+          lon: p.lon,
+          items: kindItems[kind]!,
+        );
+
+    final anchored = [
+      (
+        'Bäckerei Brezenglück',
+        ShopKind.bakery,
+        offsetM(stina.lat, stina.lon, 90, 55),
+      ),
+      (
+        'Café Kastanie',
+        ShopKind.cafe,
+        offsetM(ottilie.lat, ottilie.lon, -120, 40),
+      ),
+      (
+        'Kiosk am Königsplatz',
+        ShopKind.kiosk,
+        offsetM(mia.lat, mia.lon, 60, -90),
+      ),
+      (
+        'Backstube Sonnenschein',
+        ShopKind.bakery,
+        offsetM(luis.lat, luis.lon, 110, 10),
+      ),
+    ];
+    const others = [
+      ('Café Lindenblatt', ShopKind.cafe, -900.0, -600.0),
+      ('Kiosk Zur Blauen Tür', ShopKind.kiosk, -500.0, 700.0),
+      ('Bäckerei Hefezopf', ShopKind.bakery, 300.0, 900.0),
+      ('Espressobar Laterne', ShopKind.cafe, 800.0, -400.0),
+      ('Späti Maxvorstadt', ShopKind.kiosk, 1100.0, 300.0),
+      ('Café Blätterteig', ShopKind.cafe, -1200.0, 200.0),
+      ('Bäckerei Roggenkorn', ShopKind.bakery, 0.0, -900.0),
+      ('Kiosk Uni-Eck', ShopKind.kiosk, 600.0, 650.0),
+      ('Café Rabe', ShopKind.cafe, -300.0, -350.0),
+      ('Bäckerei Mohnstriezel', ShopKind.bakery, 900.0, 1000.0),
+      ('Kaffeerösterei Bohne', ShopKind.cafe, -800.0, -1000.0),
+      ('Kiosk Glückskeks', ShopKind.kiosk, 1300.0, -900.0),
+      ('Café Sternschnuppe', ShopKind.cafe, -1300.0, 900.0),
+      ('Bäckerei Kornblume', ShopKind.bakery, 200.0, -1300.0),
+      ('Kiosk am Park', ShopKind.kiosk, -200.0, 1300.0),
+      ('Café Wolke', ShopKind.cafe, 1400.0, 0.0),
+    ];
+
+    shops = [
+      for (var i = 0; i < anchored.length; i++)
+        make(i, anchored[i].$1, anchored[i].$2, anchored[i].$3),
+      for (var i = 0; i < others.length; i++)
+        make(
+          anchored.length + i,
+          others[i].$1,
+          others[i].$2,
+          offsetM(center.lat, center.lon, others[i].$3, others[i].$4),
+        ),
+    ];
+    for (final s in shops) {
+      _shopById[s.id] = s;
+    }
+  }
+
+  void _seedGifts(
+    RatschTree stina,
+    RatschTree ottilie,
+    RatschTree mia,
+    RatschTree luis,
+    RatschTree korbinian,
+  ) {
+    final t0 = now;
+    Gift add(
+      RatschTree t,
+      GiftTier tier,
+      String author,
+      String note,
+      Duration ago, {
+      ThingItem? item,
+      CareAction? care,
+      ReportType? report,
+      int confirmations = 0,
+      bool redeemed = false,
+    }) {
+      final g = Gift(
+        id: 'g${++_giftSeq}',
+        treeId: t.id,
+        tier: tier,
+        author: author,
+        note: note,
+        createdAt: t0.subtract(ago),
+        item: item,
+        shopId: item == null ? null : t.shopIds.first,
+        care: care,
+        report: report,
+        hasPhoto: care != null,
+      )..confirmations = confirmations;
+      if (redeemed) {
+        final at = g.createdAt.add(const Duration(hours: 20));
+        g.claim = Claim(code: _newCode(), gift: g, createdAt: at)
+          ..redeemedAt = at.add(const Duration(minutes: 9));
+      }
+      _gifts.add(g);
+      return g;
+    }
+
+    // Stina: 11 ornaments, one short of lighting up (the demo moment).
+    add(
+      stina,
+      GiftTier.thing,
+      'Marta',
+      'For whoever needs a warm Brezn today. Servus!',
+      const Duration(days: 2),
+      item: ThingItem.brezn,
+    );
+    add(
+      stina,
+      GiftTier.thing,
+      'Anonymous',
+      "Coffee's on me. Look up at the leaves for a minute.",
+      const Duration(hours: 5),
+      item: ThingItem.coffee,
+    );
+    add(
+      stina,
+      GiftTier.words,
+      'Jonas',
+      'Came for a run, stayed for an hour. Someone drew chalk hearts on the '
+          'pavement — danke!',
+      const Duration(minutes: 12),
+    );
+    add(
+      stina,
+      GiftTier.time,
+      'Yuki',
+      'Gave Stina 20 litres — she was thirsty.',
+      const Duration(days: 1),
+      care: CareAction.water,
+      confirmations: 1,
+    );
+    add(
+      stina,
+      GiftTier.words,
+      'Lena',
+      'Sat here during the storm. A stranger shared an umbrella and we '
+          'talked for an hour.',
+      const Duration(days: 1, hours: 4),
+    );
+    add(
+      stina,
+      GiftTier.time,
+      'Sepp',
+      'Bin next to the bench is overflowing.',
+      const Duration(days: 2, hours: 3),
+      report: ReportType.fullBin,
+    );
+    add(
+      stina,
+      GiftTier.time,
+      'Anjan',
+      'Picked bottle caps and cigarette butts out of the pit.',
+      const Duration(days: 3),
+      care: CareAction.cleanPit,
+      confirmations: 2,
+    );
+    add(
+      stina,
+      GiftTier.words,
+      'Marta',
+      "Left a sketch of Stina's roots in the little tin. Take one, leave one.",
+      const Duration(days: 4),
+    );
+    add(
+      stina,
+      GiftTier.thing,
+      'Sepp',
+      "Guad'n! Enjoy it in the sun.",
+      const Duration(days: 4, hours: 2),
+      item: ThingItem.brezn,
+      redeemed: true,
+    );
+    add(
+      stina,
+      GiftTier.words,
+      'Anonymous',
+      'Grüß Gott, neighbour.',
+      const Duration(days: 5),
+    );
+    add(
+      stina,
+      GiftTier.thing,
+      'Lena',
+      'Stay hydrated, friend.',
+      const Duration(days: 5, hours: 6),
+      item: ThingItem.water,
+      redeemed: true,
+    );
+
+    add(
+      ottilie,
+      GiftTier.thing,
+      'Jonas',
+      'A coffee for the next climber.',
+      const Duration(hours: 9),
+      item: ThingItem.coffee,
+    );
+    add(
+      ottilie,
+      GiftTier.words,
+      'Kathi',
+      'Found my first conker here. 30 years ago.',
+      const Duration(days: 2),
+    );
+    add(
+      mia,
+      GiftTier.words,
+      'Yuki',
+      'Guitar circle was lovely — see you Friday!',
+      const Duration(days: 1),
+    );
+    add(
+      mia,
+      GiftTier.thing,
+      'Anonymous',
+      'Prost, neighbour!',
+      const Duration(hours: 30),
+      item: ThingItem.beer,
+    );
+    add(
+      luis,
+      GiftTier.time,
+      'Anjan',
+      'Grass around Luis is full of glass.',
+      const Duration(hours: 6),
+      report: ReportType.damage,
+    );
+    add(
+      korbinian,
+      GiftTier.words,
+      'Resi',
+      'Dear bakery around the corner: Korbinian needs you!',
+      const Duration(days: 3),
+    );
+
+    _gatherings[stina.id] = [
+      Gathering(
+        kind: GatheringKind.tea,
+        title: 'Tea under Stina',
+        when: 'Sunday · 16:00',
+        host: 'Marta',
+        going: 4,
+      ),
+    ];
+    _gatherings[mia.id] = [
+      Gathering(
+        kind: GatheringKind.guitar,
+        title: 'Friday guitar circle',
+        when: 'Friday · 19:00',
+        host: 'Yuki',
+        going: 7,
+      ),
+      Gathering(
+        kind: GatheringKind.yoga,
+        title: 'Gentle morning yoga',
+        when: 'Saturday · 09:00',
+        host: 'Lena',
+        going: 5,
+      ),
+    ];
+  }
+}
+
+enum RedeemStatus { ok, unknown, wrongShop, alreadyRedeemed, expired }
+
+/// Makes the store available to every screen and pushed route.
+class RatschScope extends InheritedNotifier<RatschStore> {
+  const RatschScope({
+    super.key,
+    required RatschStore store,
+    required super.child,
+  }) : super(notifier: store);
+
+  static RatschStore of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RatschScope>()!.notifier!;
+
+  /// Read without subscribing to changes (for callbacks).
+  static RatschStore read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<RatschScope>()!.notifier!;
+}
+
+String timeAgo(DateTime t, DateTime now) {
+  final d = now.difference(t);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours}h ago';
+  if (d.inDays == 1) return 'yesterday';
+  return '${d.inDays} days ago';
+}
+
+String formatDistance(double m) =>
+    m < 1000 ? '${m.round()} m' : '${(m / 1000).toStringAsFixed(1)} km';
+
+int walkMinutes(double m) => (m / 80).ceil().clamp(1, 999);

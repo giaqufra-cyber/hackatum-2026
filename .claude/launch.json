@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ratsch-web",
+      "runtimeExecutable": "C:\\Users\\ac147945\\AppData\\Local\\anaconda3\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "8765", "-d", "frontend/build/web"],
+      "port": 8765
+    }
+  ]
+}
