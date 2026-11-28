@@ -106,6 +106,16 @@ class PartnerShop {
   final List<ThingItem> items;
 }
 
+/// Someone in a tree's community (a user who adopted it).
+class TreeMember {
+  const TreeMember(this.name, {this.since});
+
+  final String name;
+
+  /// When they adopted the tree; null for mock members.
+  final DateTime? since;
+}
+
 class RatschTree {
   RatschTree({
     required this.id,
@@ -171,9 +181,58 @@ class Gift {
     this.care,
     this.report,
     this.hasPhoto = false,
+    this.backendId,
   });
 
+  /// A gift from `GET /trees/<id>/gifts` (or nested in a claim) on the
+  /// backend tree [treeId]. Your own gifts get [me] as author. Returns null
+  /// for tiers, items or actions this app version does not know.
+  static Gift? fromJson(
+    Map<String, dynamic> json, {
+    required String treeId,
+    required String me,
+  }) {
+    T? byName<T extends Enum>(List<T> values, Object? name) {
+      for (final v in values) {
+        if (v.name == name) return v;
+      }
+      return null;
+    }
+
+    final tier = byName(GiftTier.values, json['tier']);
+    final item = byName(ThingItem.values, json['item']);
+    if (tier == null || (tier == GiftTier.thing && item == null)) return null;
+    final author = json['anonymous'] == true
+        ? 'Anonymous'
+        : json['mine'] == true
+        ? me
+        : json['author_username'] as String? ?? 'A neighbour';
+    final gift = Gift(
+      id: 'b${json['id']}',
+      backendId: json['id'] as int,
+      treeId: treeId,
+      tier: tier,
+      author: author,
+      // Sealed notes of hanging things come back as null.
+      note: json['note'] as String? ?? '',
+      createdAt: DateTime.parse(json['created_at'] as String),
+      item: item,
+      shopId: json['shop_id'] as String?,
+      care: byName(CareAction.values, json['care']),
+      report: byName(ReportType.values, json['report']),
+      hasPhoto: json['has_photo'] as bool? ?? false,
+    );
+    final claim = json['claim'];
+    if (claim is Map<String, dynamic>) {
+      gift.claim = Claim.fromJson(claim, gift);
+    }
+    return gift;
+  }
+
   final String id;
+
+  /// Gift id on the backend (`/gifts/<id>`); null for mock gifts.
+  final int? backendId;
   final String treeId;
   final GiftTier tier;
   final String author;
@@ -210,16 +269,31 @@ class Gift {
 }
 
 class Claim {
-  Claim({required this.code, required this.gift, required this.createdAt});
+  Claim({
+    required this.code,
+    required this.gift,
+    required this.createdAt,
+    DateTime? expiresAt,
+  }) : expiresAt = expiresAt ?? createdAt.add(validity);
+
+  /// A claim from the backend. The code is only sent to whoever took the
+  /// gift (and to the shop redeeming it); otherwise it is empty.
+  factory Claim.fromJson(Map<String, dynamic> json, Gift gift) => Claim(
+    code: json['code'] as String? ?? '',
+    gift: gift,
+    createdAt: DateTime.parse(json['created_at'] as String),
+    expiresAt: DateTime.parse(json['expires_at'] as String),
+  )..redeemedAt = DateTime.tryParse(json['redeemed_at'] as String? ?? '');
 
   static const validity = Duration(minutes: 30);
 
+  /// RB-XXX-XXX; empty for someone else's backend claim.
   final String code;
   final Gift gift;
   final DateTime createdAt;
+  final DateTime expiresAt;
   DateTime? redeemedAt;
 
-  DateTime get expiresAt => createdAt.add(validity);
   bool get redeemed => redeemedAt != null;
   bool isExpired(DateTime now) => !redeemed && now.isAfter(expiresAt);
   bool isActive(DateTime now) => !redeemed && !isExpired(now);
@@ -235,9 +309,29 @@ class WallPost {
     required this.createdAt,
     this.likes = 0,
     this.pinned = false,
+    this.backendId,
+    this.authorId,
   });
 
+  /// A message from `GET /trees/<id>/messages`.
+  factory WallPost.fromJson(String treeId, Map<String, dynamic> json) =>
+      WallPost(
+        id: 'm${json['id']}',
+        treeId: treeId,
+        author: json['author_username'] as String,
+        text: json['content'] as String,
+        createdAt: DateTime.parse(json['created_at'] as String),
+        backendId: json['id'] as int,
+        authorId: json['author_id'] as int,
+      );
+
   final String id;
+
+  /// Backend message id; null for the mock posts on the demo trees.
+  final int? backendId;
+
+  /// Backend user id of the author (backend messages only).
+  final int? authorId;
   final String treeId;
   final String author;
   final String text;

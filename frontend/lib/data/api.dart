@@ -34,6 +34,21 @@ class ApiUser {
   final int? adoptedTreeId;
 }
 
+/// A user who adopted a tree (`GET /trees/<id>/adopters`).
+class ApiAdopter {
+  const ApiAdopter({required this.id, required this.username, this.adoptedAt});
+
+  factory ApiAdopter.fromJson(Map<String, dynamic> json) => ApiAdopter(
+    id: json['id'] as int,
+    username: json['username'] as String,
+    adoptedAt: DateTime.tryParse(json['adopted_at'] as String? ?? ''),
+  );
+
+  final int id;
+  final String username;
+  final DateTime? adoptedAt;
+}
+
 /// Error from the backend, with a message that can be shown to the user.
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode});
@@ -107,6 +122,76 @@ class ApiClient {
 
   /// `DELETE /trees/<id>/adopt`.
   Future<void> unadoptTree(int id) => _send('DELETE', '/trees/$id/adopt');
+
+  /// `GET /trees/<id>/adopters` → the tree's community, earliest first.
+  Future<List<ApiAdopter>> treeAdopters(int id) async {
+    final json = await _send('GET', '/trees/$id/adopters') as List<dynamic>;
+    return [
+      for (final a in json.cast<Map<String, dynamic>>()) ApiAdopter.fromJson(a),
+    ];
+  }
+
+  /// `GET /trees/<id>/messages` → the tree's message wall, newest first.
+  Future<List<Map<String, dynamic>>> treeMessages(int id) async {
+    final json = await _send('GET', '/trees/$id/messages') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `POST /trees/<id>/messages` → the new message. Only adopters of the tree
+  /// may write (403 otherwise); [content] is 1–280 characters.
+  Future<Map<String, dynamic>> postTreeMessage(int id, String content) async =>
+      await _send('POST', '/trees/$id/messages', body: {'content': content})
+          as Map<String, dynamic>;
+
+  /// `DELETE /messages/<id>` (own messages, or any as admin).
+  Future<void> deleteMessage(int id) => _send('DELETE', '/messages/$id');
+
+  /// `GET /trees/<id>/gifts` → the tree's gifts, newest first. Notes of
+  /// hanging things are `null` unless you gave or took them.
+  Future<List<Map<String, dynamic>>> treeGifts(int id) async {
+    final json = await _send('GET', '/trees/$id/gifts') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `POST /trees/<id>/gifts` → the new gift. [body] holds `tier`, `note`,
+  /// `anonymous` and, depending on the tier, `item` + `shop_id` (thing) or
+  /// `care` + `has_photo` / `report` (time).
+  Future<Map<String, dynamic>> createGift(
+    int treeId,
+    Map<String, Object?> body,
+  ) async =>
+      await _send('POST', '/trees/$treeId/gifts', body: body)
+          as Map<String, dynamic>;
+
+  /// `POST /gifts/<id>/claim` → the claim with its `code`, `expires_at` and
+  /// the `gift` (including the note). 409 if someone was faster, 429 if you
+  /// already took a gift this week.
+  Future<Map<String, dynamic>> claimGift(int giftId) async =>
+      await _send('POST', '/gifts/$giftId/claim') as Map<String, dynamic>;
+
+  /// `GET /me/claims` → the gifts you took, newest first.
+  Future<List<Map<String, dynamic>>> myClaims() async {
+    final json = await _send('GET', '/me/claims') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `POST /claims/redeem` → `{status, claim}`; status is one of `ok`,
+  /// `unknown`, `wrong_shop`, `already_redeemed`, `expired`.
+  Future<Map<String, dynamic>> redeemCode(String code, String shopId) async =>
+      await _send(
+        'POST',
+        '/claims/redeem',
+        body: {'code': code, 'shop_id': shopId},
+      ) as Map<String, dynamic>;
+
+  /// `GET /shops/<id>/gifts` → things hung at that shop in the last 7 days.
+  Future<List<Map<String, dynamic>>> shopGifts(String shopId) async {
+    final json = await _send(
+      'GET',
+      '/shops/${Uri.encodeComponent(shopId)}/gifts',
+    ) as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
 
   /// `POST /trees/<id>/chat` → what the tree says next.
   ///

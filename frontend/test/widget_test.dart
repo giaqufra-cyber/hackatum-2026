@@ -28,10 +28,10 @@ void main() {
       expect(store.ornaments(store.demoTree), RatschStore.lightUpThreshold - 1);
     });
 
-    test('give → take → redeem, with weekly limit', () {
+    test('give → take → redeem, with weekly limit', () async {
       final store = RatschStore(simulateGps: false);
       final t = store.demoTree;
-      final gift = store.give(
+      final gift = await store.give(
         treeId: t.id,
         tier: GiftTier.thing,
         note: 'Für dich',
@@ -40,30 +40,36 @@ void main() {
       );
       expect(store.isLit(t), isTrue);
 
-      final claim = store.take(gift.id);
-      expect(
-        () => store.take(store.hangingFor(t.id).first.id),
+      final claim = await store.take(gift.id);
+      await expectLater(
+        store.take(store.hangingFor(t.id).first.id),
         throwsStateError,
       );
 
-      expect(store.redeem(claim.code, 'nope').$1, RedeemStatus.wrongShop);
       expect(
-        store.redeem(claim.code.toLowerCase(), gift.shopId!).$1,
+        (await store.redeem(claim.code, 'nope')).$1,
+        RedeemStatus.wrongShop,
+      );
+      expect(
+        (await store.redeem(claim.code.toLowerCase(), gift.shopId!)).$1,
         RedeemStatus.ok,
       );
       expect(
-        store.redeem(claim.code, gift.shopId!).$1,
+        (await store.redeem(claim.code, gift.shopId!)).$1,
         RedeemStatus.alreadyRedeemed,
       );
     });
 
-    test('codes expire after 30 minutes', () {
+    test('codes expire after 30 minutes', () async {
       var now = DateTime(2026, 11, 28, 12);
       final store = RatschStore(simulateGps: false, clock: () => now);
       final g = store.hangingFor(store.demoTree.id).first;
-      final claim = store.take(g.id);
+      final claim = await store.take(g.id);
       now = now.add(const Duration(minutes: 31));
-      expect(store.redeem(claim.code, g.shopId!).$1, RedeemStatus.expired);
+      expect(
+        (await store.redeem(claim.code, g.shopId!)).$1,
+        RedeemStatus.expired,
+      );
     });
 
     test('one tree per person: leave before adopting another', () {
@@ -77,11 +83,11 @@ void main() {
       expect(store.adoptedTreeId, b.id);
     });
 
-    test('Thing gifts need a partner shop', () {
+    test('Thing gifts need a partner shop', () async {
       final store = RatschStore(simulateGps: false);
       final lonely = store.trees.firstWhere((t) => !t.hasPartner);
-      expect(
-        () => store.give(
+      await expectLater(
+        store.give(
           treeId: lonely.id,
           tier: GiftTier.thing,
           note: 'x',

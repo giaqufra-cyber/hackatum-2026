@@ -6,11 +6,13 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/community.dart';
 import '../widgets/more_menu.dart';
 import '../widgets/tree_chat.dart';
 import '../widgets/tree_illustration.dart';
 import '../widgets/tree_weather_view.dart';
 import 'give_flow_screen.dart';
+import 'message_wall_screen.dart';
 import 'take_flow_screen.dart';
 
 /// Screen 2 — Tree profile: the tree's 3D model (`GET /trees/<id>/model`),
@@ -61,6 +63,18 @@ class TreeProfileScreen extends StatelessWidget {
 
   void _take(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => TakeFlowScreen(treeId: treeId)),
+  );
+
+  /// The tree's message wall: everyone reads, adopters write.
+  void _openWall(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (ctx) => Scaffold(
+        body: MessageWallScreen(
+          treeId: treeId,
+          onBack: () => Navigator.pop(ctx),
+        ),
+      ),
+    ),
   );
 
   @override
@@ -161,6 +175,16 @@ class TreeProfileScreen extends StatelessWidget {
                               ),
                             ),
                             IconButton(
+                              tooltip: adopted
+                                  ? 'Leave a message for ${t.name}'
+                                  : 'Message wall',
+                              onPressed: () => _openWall(context),
+                              icon: const Icon(
+                                Icons.forum_outlined,
+                                color: RatschColors.forest,
+                              ),
+                            ),
+                            IconButton(
                               tooltip: adopted ? 'Leave ${t.name}' : 'Adopt',
                               onPressed: () => adopted
                                   ? _confirmLeave(context, store, t)
@@ -185,7 +209,9 @@ class TreeProfileScreen extends StatelessWidget {
                             color: RatschColors.muted,
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
+                        CommunityRow(tree: t),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
                             Expanded(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/api.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
@@ -19,16 +20,43 @@ class _MerchantScreenState extends State<MerchantScreen> {
   String _shopId = 's1';
   (RedeemStatus, Claim?)? _result;
 
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadWeek());
+  }
+
   @override
   void dispose() {
     _code.dispose();
     super.dispose();
   }
 
-  void _redeem(RatschStore store) {
-    if (_code.text.trim().isEmpty) return;
-    setState(() => _result = store.redeem(_code.text, _shopId));
-    if (_result!.$1 == RedeemStatus.ok) _code.clear();
+  /// Logged in: this week's things hung at the shop, from the backend.
+  Future<void> _loadWeek() async {
+    if (!mounted) return;
+    try {
+      await RatschScope.read(context).loadShopGifts(_shopId);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
+  }
+
+  Future<void> _redeem(RatschStore store) async {
+    if (_code.text.trim().isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await store.redeem(_code.text, _shopId);
+      if (!mounted) return;
+      setState(() => _result = result);
+      if (result.$1 == RedeemStatus.ok) _code.clear();
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// Mock scanner: picks up the newest active code for this shop.
@@ -36,7 +64,8 @@ class _MerchantScreenState extends State<MerchantScreen> {
     Claim? found;
     for (final g in store.weekGiftsForShop(_shopId)) {
       final c = g.claim;
-      if (c != null && c.isActive(store.now)) {
+      // Only codes on this phone can be "seen" by the mock scanner.
+      if (c != null && c.code.isNotEmpty && c.isActive(store.now)) {
         if (found == null || c.createdAt.isAfter(found.createdAt)) found = c;
       }
     }
@@ -90,10 +119,13 @@ class _MerchantScreenState extends State<MerchantScreen> {
                   child: Text(s.name, overflow: TextOverflow.ellipsis),
                 ),
             ],
-            onChanged: (v) => setState(() {
-              _shopId = v!;
-              _result = null;
-            }),
+            onChanged: (v) {
+              setState(() {
+                _shopId = v!;
+                _result = null;
+              });
+              _loadWeek();
+            },
           ),
           const SizedBox(height: 16),
           Panel(
@@ -136,7 +168,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
                 ),
                 const SizedBox(height: 10),
                 FilledButton(
-                  onPressed: () => _redeem(store),
+                  onPressed: _busy ? null : () => _redeem(store),
                   style: pillButton(),
                   child: const Text('Mark redeemed'),
                 ),
@@ -196,10 +228,13 @@ class _ResultBanner extends StatelessWidget {
     final (status, claim) = result;
     final ok = status == RedeemStatus.ok;
     final text = switch (status) {
+      RedeemStatus.ok when claim == null => 'Hand over the item.',
       RedeemStatus.ok =>
         'Hand over 1 × ${claim!.gift.item!.label}. From ${claim.gift.author} at '
             '${store.tree(claim.gift.treeId).name}.',
       RedeemStatus.unknown => 'Unknown code. Check the letters and try again.',
+      RedeemStatus.wrongShop when claim == null =>
+        'This code belongs to another shop.',
       RedeemStatus.wrongShop =>
         'This code belongs to ${store.shop(claim!.gift.shopId!).name}.',
       RedeemStatus.alreadyRedeemed => 'Already redeemed.',
@@ -298,7 +333,7 @@ class _WeekRow extends StatelessWidget {
                 ),
                 Text(
                   '${store.tree(gift.treeId).name} · ${timeAgo(gift.createdAt, store.now)}'
-                  '${c != null ? ' · ${c.code}' : ''}',
+                  '${c != null && c.code.isNotEmpty ? ' · ${c.code}' : ''}',
                   style: const TextStyle(
                     fontSize: 11,
                     color: RatschColors.muted,

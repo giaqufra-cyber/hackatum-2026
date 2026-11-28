@@ -308,7 +308,8 @@ Delete a tree. Only the tree's owner or an admin can do this. Imported trees hav
 | `401`  | Missing/invalid token, or wrong credentials  |
 | `403`  | Logged in, but not allowed (e.g. not owner)  |
 | `404`  | Resource not found                           |
-| `409`  | Conflict (username already taken, or already adopted a different tree) |
+| `409`  | Conflict (username already taken, already adopted a different tree, or gift already taken) |
+| `429`  | Weekly limit reached (taking hanging gifts)  |
 | `500`  | Server error                                 |
 
 > **Note:** error responses are currently Flask's default **HTML** pages, not JSON. Clients should rely on the status code. The message text is in the HTML body.
@@ -367,7 +368,7 @@ Talk to the tree you adopted (other trees answer `403`). The reply is written by
 **Errors:** `400` invalid messages · `401` not logged in · `403` not your adopted tree · `404` tree not found · `502`/`503` the chat service failed or isn't configured (the message says which)
 
 
-All message endpoints require `Authorization: Bearer <token>`. A user may write on any tree without adopting it; many users can write on the same tree. URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
+All message endpoints require `Authorization: Bearer <token>`. Anyone logged in can read a tree's messages, but only users who adopted the tree can write on it (all of its adopters can). URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
 
 A message contains `id`, `tree_id`, `author_id`, `author_username`, `content` (1–280 characters after trimming), and `created_at` (UTC ISO 8601). The server determines the author from the token.
 
@@ -381,7 +382,7 @@ Response `201`:
 {"id": 1, "tree_id": 499, "author_id": 1, "author_username": "alice", "content": "I hope something wonderful happens to you today.", "created_at": "2026-11-28T09:00:00Z"}
 ```
 
-Errors: `400` invalid content or JSON · `401` missing or invalid token · `404` tree not found.
+Errors: `400` invalid content or JSON · `401` missing or invalid token · `403` you have not adopted this tree · `404` tree not found.
 
 ### `GET /trees/<id>/messages`
 
@@ -398,6 +399,72 @@ curl -X POST "localhost:5001/trees/$TREE_ID/messages" \
   -d '{"content":"Have a lovely day!"}'
 curl -H "Authorization: Bearer $TOKEN" "localhost:5001/trees/$TREE_ID/messages"
 curl -X DELETE -H "Authorization: Bearer $TOKEN" "localhost:5001/messages/$MESSAGE_ID"
+```
+
+## Gifts, claims and redeeming
+
+Everything given to a tree is a gift. `words` is a note, `time` is a care action or a report, and `thing` is a prepaid item from a partner shop that hangs on the tree until someone takes it. Taking a thing creates a **claim** with a code (`RB-XXX-XXX`) valid for 30 minutes, and the shop marks the code as redeemed. Payment and shop login are mocked: any logged-in user can redeem, and `shop_id` is a shop id from the app's catalogue (`s1`, `s2`, …). All endpoints need a token. The tables are created on server startup.
+
+**Gift**
+
+| Field | Type | Notes |
+|---|---|---|
+| `id`, `tree_id` | int | |
+| `tier` | string | `words`, `time` or `thing` |
+| `note` | string \| null | Max. 200 characters. A `thing`'s note is sealed: `null` for everyone except its giver and whoever took it |
+| `author_username` | string \| null | `null` if `anonymous` |
+| `anonymous`, `mine` | bool | `mine`: you gave it |
+| `item`, `shop_id`, `price_cents` | | `thing` only. Items: `brezn` (150), `coffee` (280), `water` (150), `beer` (350) |
+| `care`, `has_photo` | | `time` care action: `water` or `cleanPit` |
+| `report` | | `time` report: `fullBin`, `noise`, `crowding` or `damage` |
+| `created_at` | string | UTC ISO 8601 |
+| `claim` | object \| null | Set once a `thing` was taken (see below) |
+
+**Claim:** `code` (only for whoever took it, otherwise `null`), `mine`, `created_at`, `expires_at`, `redeemed_at` (`null` until redeemed). Endpoints that return a claim on its own also include its `gift`.
+
+### `POST /trees/<id>/gifts`
+
+```json
+{"tier": "thing", "note": "Für dich!", "item": "brezn", "shop_id": "s1", "anonymous": false}
+{"tier": "words", "note": "Servus, neighbour"}
+{"tier": "time", "care": "water", "has_photo": true}
+{"tier": "time", "report": "fullBin"}
+```
+
+Response `201`: the gift. Errors: `400` invalid input (`words` and `thing` need a note, a care action needs `has_photo: true`, a time gift needs exactly one of `care`/`report`) · `404` tree not found.
+
+### `GET /trees/<id>/gifts`
+
+All gifts of a tree, newest first. Hanging things are the `thing` gifts with `claim: null`.
+
+### `GET /me/gifts`
+
+The gifts you gave, newest first.
+
+### `POST /gifts/<id>/claim`
+
+Take a hanging thing. Response `201`: the claim with its `code` and the `gift`, including the note. Errors: `400` not a thing · `404` gift not found · `409` already taken · `429` you already took a gift in the last 7 days.
+
+### `GET /me/claims`
+
+The gifts you took, newest first (use it to show your code again, or to see if the shop redeemed it).
+
+### `POST /claims/redeem`
+
+Shop side. Body: `{"code": "RB-ABC-DEF", "shop_id": "s1"}`. Codes are case-insensitive and ignore spaces and dashes (`rb abc def` works).
+
+Returns `200` with `{"status": ..., "claim": ...}`. `status` is `ok` (now redeemed), `unknown` (`claim` is `null`), `wrong_shop`, `already_redeemed` or `expired`. The claim includes its `code` and `gift`. Errors: `400` missing `code` or `shop_id`.
+
+### `GET /shops/<shop_id>/gifts`
+
+Things hung at a shop in the last `days` days (query parameter, default 7, 1–365), newest first, with their claim state. Codes stay hidden.
+
+```sh
+curl -X POST "localhost:5001/trees/$TREE_ID/gifts" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"tier":"thing","note":"Enjoy!","item":"coffee","shop_id":"s1"}'
+curl -X POST -H "Authorization: Bearer $OTHER_TOKEN" "localhost:5001/gifts/$GIFT_ID/claim"
+curl -X POST "localhost:5001/claims/redeem" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"code":"RB-ABC-DEF","shop_id":"s1"}'
 ```
 
 ## Notifications

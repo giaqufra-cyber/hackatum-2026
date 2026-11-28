@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'api.dart';
 import 'data_trees.dart';
 import 'geo.dart';
 import 'models.dart';
@@ -123,8 +124,71 @@ class RatschStore extends ChangeNotifier {
       _gifts.where((g) => g.treeId == treeId).toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-  List<Gift> hangingFor(String treeId) =>
-      giftsFor(treeId).where((g) => g.isHanging).toList();
+  /// Gifts hanging on [treeId], newest first. For backend trees this starts
+  /// loading `GET /trees/<id>/gifts` once (safe to call from `build`, the
+  /// store notifies when they arrive).
+  List<Gift> hangingFor(String treeId) {
+    _ensureGifts(treeId);
+    return giftsFor(treeId).where((g) => g.isHanging).toList();
+  }
+
+  /// Whether [t]'s gifts live on the backend (`/trees/<id>/gifts`).
+  bool hasRemoteGifts(RatschTree t) => usesRemote && t.backendId != null;
+
+  final Set<String> _giftsRequested = {};
+
+  void _ensureGifts(String treeId) {
+    final t = _byId[treeId];
+    if (t == null || !hasRemoteGifts(t) || !_giftsRequested.add(treeId)) {
+      return;
+    }
+    loadGifts(treeId).catchError((Object _) {}); // offline: show what we have
+  }
+
+  /// Loads a backend tree's gifts (`GET /trees/<id>/gifts`), replacing the
+  /// ones loaded before. Does nothing for mock trees. Throws [ApiException]
+  /// on failure.
+  Future<void> loadGifts(String treeId) async {
+    final t = tree(treeId);
+    if (!hasRemoteGifts(t)) return;
+    _giftsRequested.add(treeId);
+    final json = await remote!.api.treeGifts(t.backendId!);
+    _gifts.removeWhere((g) => g.treeId == treeId && g.backendId != null);
+    for (final j in json) {
+      final g = Gift.fromJson(j, treeId: treeId, me: me);
+      if (g != null && _knownShop(g)) _gifts.add(g);
+    }
+    notifyListeners();
+  }
+
+  /// Thing gifts must point at a shop of this app's catalogue.
+  bool _knownShop(Gift g) =>
+      g.tier != GiftTier.thing || _shopById.containsKey(g.shopId);
+
+  /// Adds a backend gift, replacing an older copy of it.
+  void _putRemote(Gift g) {
+    _gifts.removeWhere((o) => o.backendId == g.backendId);
+    _gifts.add(g);
+  }
+
+  /// Turns a backend gift (with its `tree_id`) into a [Gift], loading its
+  /// tree if needed. Null if the tree, tier or shop is unknown here.
+  Future<Gift?> _remoteGift(Map<String, dynamic> json) async {
+    final t = await _remoteTree(json['tree_id'] as int);
+    if (t == null) return null;
+    final g = Gift.fromJson(json, treeId: t.id, me: me);
+    return g != null && _knownShop(g) ? g : null;
+  }
+
+  /// The backend tree [backendId], fetched with `GET /trees/<id>` if it is
+  /// not loaded yet.
+  Future<RatschTree?> _remoteTree(int backendId) async {
+    final known = _remoteTrees[backendId];
+    if (known != null || remote == null) return known;
+    final d = DataTree.fromJson(await remote!.api.tree(backendId));
+    if (d == null) return null;
+    return _remoteTrees[backendId] ??= _fromData(d);
+  }
 
   List<Gift> notesFor(String treeId) =>
       giftsFor(treeId).where((g) => g.note.trim().isNotEmpty).toList();
@@ -202,16 +266,81 @@ class RatschStore extends ChangeNotifier {
     return [if (mine) me, ...names];
   }
 
-  /// Wall posts, pinned first, then newest first.
+  /// Backend communities by tree id (`GET /trees/<id>/adopters`).
+  final Map<String, List<TreeMember>> _communities = {};
+  final Set<String> _communityLoading = {};
+  final Set<String> _communityFailed = {};
+
+  /// The people who adopted [t], earliest first; [myUsername] is shown as
+  /// [me].
+  ///
+  /// Logged in, backend trees: `GET /trees/<id>/adopters`, fetched once
+  /// (safe to call from `build`, the store notifies when it arrives). Returns
+  /// null while loading or if the request failed. Other trees: the mock
+  /// community from [membersFor].
+  List<TreeMember>? communityOf(RatschTree t, {String? myUsername}) {
+    if (!usesRemote || t.backendId == null) {
+      return [for (final n in membersFor(t)) TreeMember(n)];
+    }
+    final members = _communities[t.id];
+    if (members == null) {
+      _loadCommunity(t);
+      return null;
+    }
+    return [
+      for (final m in members)
+        m.name == myUsername ? TreeMember(me, since: m.since) : m,
+    ];
+  }
+
+  /// Fetches [t]'s community again (after adopting or leaving).
+  void refreshCommunity(RatschTree t) {
+    _communityFailed.remove(t.id);
+    if (_communities.containsKey(t.id)) _loadCommunity(t);
+  }
+
+  Future<void> _loadCommunity(RatschTree t) async {
+    if (_communityFailed.contains(t.id) || !_communityLoading.add(t.id)) {
+      return;
+    }
+    try {
+      final adopters = await remote!.api.treeAdopters(t.backendId!);
+      _communities[t.id] = [
+        for (final a in adopters) TreeMember(a.username, since: a.adoptedAt),
+      ];
+      t.communitySize = adopters.length;
+    } on ApiException {
+      _communityFailed.add(t.id);
+    } finally {
+      _communityLoading.remove(t.id);
+    }
+    notifyListeners();
+  }
+
+  /// Wall posts, pinned first, then newest first. For backend trees this is
+  /// what the last [loadWall] returned (empty until then).
   List<WallPost> wallFor(String treeId) => [...?_wall[treeId]]
     ..sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
       return b.createdAt.compareTo(a.createdAt);
     });
 
-  /// Members can always post on their tree's wall; others only when they
-  /// stand under the tree.
-  bool canPostOnWall(RatschTree t) => adoptedTreeId == t.id || inReach(t);
+  /// Whether [t]'s wall lives on the backend (`/trees/<id>/messages`).
+  bool hasRemoteWall(RatschTree t) => usesRemote && t.backendId != null;
+
+  /// Only people who adopted a tree can write on its wall (the backend
+  /// enforces the same rule); everyone can read it.
+  bool canPostOnWall(RatschTree t) => adoptedTreeId == t.id;
+
+  /// Loads a backend tree's wall (`GET /trees/<id>/messages`). Does nothing
+  /// for mock trees. Throws [ApiException] on failure.
+  Future<void> loadWall(String treeId) async {
+    final t = tree(treeId);
+    if (!hasRemoteWall(t)) return;
+    final json = await remote!.api.treeMessages(t.backendId!);
+    _wall[treeId] = [for (final m in json) WallPost.fromJson(treeId, m)];
+    notifyListeners();
+  }
 
   double distanceToM(RatschTree t) =>
       haversineM(userLocation.lat, userLocation.lon, t.lat, t.lon);
@@ -456,7 +585,11 @@ class RatschStore extends ChangeNotifier {
     final normalized = normalizeCode(code);
     for (final g in _gifts) {
       final c = g.claim;
-      if (c != null && normalizeCode(c.code) == normalized) return c;
+      if (c != null &&
+          c.code.isNotEmpty &&
+          normalizeCode(c.code) == normalized) {
+        return c;
+      }
     }
     return null;
   }
@@ -495,6 +628,7 @@ class RatschStore extends ChangeNotifier {
       t.communitySize++;
     }
     adoptedTreeId = treeId;
+    refreshCommunity(t);
     notifyListeners();
   }
 
@@ -508,6 +642,7 @@ class RatschStore extends ChangeNotifier {
     }
     old.communitySize = math.max(0, old.communitySize - 1);
     adoptedTreeId = null;
+    refreshCommunity(old);
     notifyListeners();
   }
 
@@ -521,18 +656,17 @@ class RatschStore extends ChangeNotifier {
       }
       return;
     }
-    var t = _remoteTrees[backendId];
-    if (t == null && remote != null) {
-      final d = DataTree.fromJson(await remote!.api.tree(backendId));
-      if (d == null) return;
-      t = _remoteTrees[backendId] ??= _fromData(d);
-    }
+    final t = await _remoteTree(backendId);
     if (t == null) return;
     adoptedTreeId = t.id;
     notifyListeners();
   }
 
-  Gift give({
+  /// Gives [tier] to [treeId]. Backend trees (logged in) store the gift with
+  /// `POST /trees/<id>/gifts`, so hung things can be taken from any phone.
+  /// Throws [StateError] if the gift is not possible and [ApiException] if
+  /// the backend refuses.
+  Future<Gift> give({
     required String treeId,
     required GiftTier tier,
     required String note,
@@ -542,10 +676,29 @@ class RatschStore extends ChangeNotifier {
     CareAction? care,
     ReportType? report,
     bool hasPhoto = false,
-  }) {
+  }) async {
     final t = tree(treeId);
     if (tier == GiftTier.thing && !t.hasPartner) {
       throw StateError('${t.name} has no partner shop yet');
+    }
+    if (hasRemoteGifts(t)) {
+      final json = await remote!.api.createGift(t.backendId!, {
+        'tier': tier.name,
+        'note': note.trim(),
+        'anonymous': anonymous,
+        if (tier == GiftTier.thing) ...{'item': item?.name, 'shop_id': shopId},
+        if (tier == GiftTier.time) ...{
+          'care': care?.name,
+          'report': report?.name,
+          'has_photo': hasPhoto,
+        },
+      });
+      final gift = Gift.fromJson(json, treeId: treeId, me: me);
+      if (gift == null) throw StateError('Unexpected gift from the server');
+      _putRemote(gift);
+      if (care == CareAction.water) t.thirsty = false;
+      notifyListeners();
+      return gift;
     }
     final gift = Gift(
       id: 'g${++_giftSeq}',
@@ -567,24 +720,128 @@ class RatschStore extends ChangeNotifier {
   }
 
   /// Takes a hanging gift: 1 per person per week, code valid for 30 minutes.
-  Claim take(String giftId) {
+  ///
+  /// Backend gifts: `POST /gifts/<id>/claim` (the server enforces both
+  /// rules). Throws [StateError] if the gift cannot be taken and
+  /// [ApiException] if the backend refuses.
+  Future<Claim> take(String giftId) async {
     if (claimCooldownLeft != null) {
       throw StateError('Only one hanging gift per week');
     }
     final gift = _gifts.firstWhere((g) => g.id == giftId);
     if (!gift.isHanging) throw StateError('This gift was already taken');
-    final claim = Claim(code: _newCode(), gift: gift, createdAt: now);
-    gift.claim = claim;
-    lastClaimAt = now;
+    final Claim claim;
+    if (gift.backendId != null) {
+      final Map<String, dynamic> json;
+      try {
+        json = await remote!.api.claimGift(gift.backendId!);
+      } on ApiException catch (e) {
+        // Someone was faster: show what is still hanging.
+        if (e.statusCode == 409) {
+          await loadGifts(gift.treeId).catchError((Object _) {});
+        }
+        rethrow;
+      }
+      final g = Gift.fromJson(
+        json['gift'] as Map<String, dynamic>,
+        treeId: gift.treeId,
+        me: me,
+      );
+      if (g == null) throw StateError('Unexpected gift from the server');
+      claim = Claim.fromJson(json, g);
+      g.claim = claim;
+      _putRemote(g);
+    } else {
+      claim = Claim(code: _newCode(), gift: gift, createdAt: now);
+      gift.claim = claim;
+    }
+    lastClaimAt = claim.createdAt;
     myLastClaim = claim;
     notifyListeners();
     return claim;
   }
 
+  /// Takes over the gift you last took on the backend (`GET /me/claims`)
+  /// after logging in, so the weekly limit and your code survive a restart.
+  Future<void> syncClaims() async {
+    if (!usesRemote) return;
+    final json = await remote!.api.myClaims();
+    if (json.isEmpty) return;
+    final g = await _remoteGift(json.first['gift'] as Map<String, dynamic>);
+    if (g == null) return;
+    final claim = Claim.fromJson(json.first, g);
+    g.claim = claim;
+    _putRemote(g);
+    if (lastClaimAt == null || claim.createdAt.isAfter(lastClaimAt!)) {
+      lastClaimAt = claim.createdAt;
+      myLastClaim = claim;
+    }
+    notifyListeners();
+  }
+
+  /// Checks whether the shop has redeemed your backend [claim] yet (the shop
+  /// may use another phone). Throws [ApiException] on failure.
+  Future<void> refreshClaim(Claim claim) async {
+    if (!usesRemote || claim.gift.backendId == null || claim.redeemed) return;
+    for (final c in await remote!.api.myClaims()) {
+      if (c['code'] == claim.code && c['redeemed_at'] != null) {
+        claim.redeemedAt = DateTime.parse(c['redeemed_at'] as String);
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Loads the things hung at [shopId] this week (`GET /shops/<id>/gifts`)
+  /// for the merchant view. Does nothing when not logged in. Throws
+  /// [ApiException] on failure.
+  Future<void> loadShopGifts(String shopId) async {
+    if (!usesRemote) return;
+    final json = await remote!.api.shopGifts(shopId);
+    for (final j in json) {
+      final g = await _remoteGift(j);
+      if (g != null) _putRemote(g);
+    }
+    notifyListeners();
+  }
+
   /// Merchant side: mark a code as redeemed at [shopId].
-  (RedeemStatus, Claim?) redeem(String code, String shopId) {
-    final claim = findClaim(code);
-    if (claim == null) return (RedeemStatus.unknown, null);
+  ///
+  /// Codes of mock gifts are checked here; all others with
+  /// `POST /claims/redeem` when logged in. Throws [ApiException] if the
+  /// backend cannot be reached.
+  Future<(RedeemStatus, Claim?)> redeem(String code, String shopId) async {
+    final local = findClaim(code);
+    if (local != null && local.gift.backendId == null) {
+      return _redeemLocal(local, shopId);
+    }
+    if (!usesRemote) return (RedeemStatus.unknown, null);
+    final json = await remote!.api.redeemCode(code, shopId);
+    final status = switch (json['status']) {
+      'ok' => RedeemStatus.ok,
+      'wrong_shop' => RedeemStatus.wrongShop,
+      'already_redeemed' => RedeemStatus.alreadyRedeemed,
+      'expired' => RedeemStatus.expired,
+      _ => RedeemStatus.unknown,
+    };
+    final c = json['claim'] as Map<String, dynamic>?;
+    final g = c == null
+        ? null
+        : await _remoteGift(c['gift'] as Map<String, dynamic>);
+    if (c == null || g == null) return (status, null);
+    final claim = Claim.fromJson(c, g);
+    g.claim = claim;
+    // A ticket open on this phone shows "Redeemed" right away.
+    for (final old in [local, myLastClaim]) {
+      if (old != null && old.code == claim.code) {
+        old.redeemedAt = claim.redeemedAt;
+      }
+    }
+    _putRemote(g);
+    notifyListeners();
+    return (status, claim);
+  }
+
+  (RedeemStatus, Claim?) _redeemLocal(Claim claim, String shopId) {
     if (claim.gift.shopId != shopId) return (RedeemStatus.wrongShop, claim);
     if (claim.redeemed) return (RedeemStatus.alreadyRedeemed, claim);
     if (claim.isExpired(now)) return (RedeemStatus.expired, claim);
@@ -618,7 +875,25 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  WallPost postToWall(String treeId, String text, {bool anonymous = false}) {
+  /// Leaves a message on [treeId]'s wall. Backend trees:
+  /// `POST /trees/<id>/messages` (no anonymous posts there). Throws [StateError]
+  /// if you haven't adopted the tree, [ApiException] if the backend refuses.
+  Future<WallPost> postToWall(
+    String treeId,
+    String text, {
+    bool anonymous = false,
+  }) async {
+    final t = tree(treeId);
+    if (!canPostOnWall(t)) {
+      throw StateError('Adopt ${t.name} to write on its wall');
+    }
+    if (hasRemoteWall(t)) {
+      final json = await remote!.api.postTreeMessage(t.backendId!, text.trim());
+      final post = WallPost.fromJson(treeId, json);
+      _wall.putIfAbsent(treeId, () => []).add(post);
+      notifyListeners();
+      return post;
+    }
     final post = WallPost(
       id: 'w${++_postSeq}',
       treeId: treeId,
@@ -629,6 +904,14 @@ class RatschStore extends ChangeNotifier {
     _wall.putIfAbsent(treeId, () => []).add(post);
     notifyListeners();
     return post;
+  }
+
+  /// Deletes a backend message (`DELETE /messages/<id>`): your own, or any
+  /// as admin. Throws [ApiException] on failure.
+  Future<void> deleteWallPost(WallPost p) async {
+    if (p.backendId != null) await remote!.api.deleteMessage(p.backendId!);
+    _wall[p.treeId]?.remove(p);
+    notifyListeners();
   }
 
   void toggleLike(WallPost p) {

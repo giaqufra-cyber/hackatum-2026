@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/api.dart';
 import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
@@ -38,6 +39,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   ThingItem? _item;
 
   // Result
+  bool _sending = false;
   Gift? _gift;
   bool _litNow = false;
 
@@ -73,21 +75,40 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
     });
   }
 
-  void _confirm(RatschStore store, RatschTree t) {
+  Future<void> _confirm(RatschStore store, RatschTree t) async {
+    if (_sending) return;
     final wasLit = store.isLit(t);
     final isCare = _tier == GiftTier.time && _timeMode == _TimeMode.care;
-    final gift = store.give(
-      treeId: t.id,
-      tier: _tier!,
-      note: _note.text,
-      anonymous: _anonymous,
-      item: _tier == GiftTier.thing ? _item : null,
-      shopId: _tier == GiftTier.thing ? _shopId : null,
-      care: isCare ? _care : null,
-      report: _tier == GiftTier.time && !isCare ? _report : null,
-      hasPhoto: isCare && _photo,
-    );
+    setState(() => _sending = true);
+    final Gift gift;
+    try {
+      gift = await store.give(
+        treeId: t.id,
+        tier: _tier!,
+        note: _note.text,
+        anonymous: _anonymous,
+        item: _tier == GiftTier.thing ? _item : null,
+        shopId: _tier == GiftTier.thing ? _shopId : null,
+        care: isCare ? _care : null,
+        report: _tier == GiftTier.time && !isCare ? _report : null,
+        hasPhoto: isCare && _photo,
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _sending = false);
+        showToast(context, e.message);
+      }
+      return;
+    } on StateError catch (e) {
+      if (mounted) {
+        setState(() => _sending = false);
+        showToast(context, e.message);
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() {
+      _sending = false;
       _gift = gift;
       _litNow = !wasLit && store.isLit(t);
       _step = 3;
@@ -140,6 +161,8 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
                           ? (_detailsValid
                                 ? () => setState(() => _step = 2)
                                 : null)
+                          : _sending
+                          ? null
                           : () => _confirm(store, t),
                       style: pillButton(),
                       child: Text(

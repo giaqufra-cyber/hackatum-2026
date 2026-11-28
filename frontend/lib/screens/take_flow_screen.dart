@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../data/api.dart';
 import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
@@ -25,12 +26,20 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
   String? _giftId;
   Claim? _claim;
 
-  void _take(RatschStore store) {
+  bool _taking = false;
+
+  Future<void> _take(RatschStore store) async {
+    if (_taking) return;
+    setState(() => _taking = true);
     try {
-      final claim = store.take(_giftId!);
-      setState(() => _claim = claim);
+      final claim = await store.take(_giftId!);
+      if (mounted) setState(() => _claim = claim);
     } on StateError catch (e) {
-      showToast(context, e.message);
+      if (mounted) showToast(context, e.message);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _taking = false);
     }
   }
 
@@ -91,14 +100,16 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                   'Leave some for your neighbours — or hang one yourself!',
                   style: const TextStyle(fontSize: 12.5),
                 ),
-                TextButton(
-                  onPressed: store.resetWeeklyLimit,
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    foregroundColor: RatschColors.warn,
+                // The backend enforces the limit itself.
+                if (!store.usesRemote)
+                  TextButton(
+                    onPressed: store.resetWeeklyLimit,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: RatschColors.warn,
+                    ),
+                    child: const Text('Demo: reset weekly limit'),
                   ),
-                  child: const Text('Demo: reset weekly limit'),
-                ),
               ],
             ),
           ),
@@ -130,6 +141,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
           FilledButton.icon(
             onPressed:
                 _atTree &&
+                    !_taking &&
                     _giftId != null &&
                     hanging.any((g) => g.id == _giftId)
                 ? () => _take(store)
@@ -247,8 +259,16 @@ class _TicketState extends State<_Ticket> {
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+    _tick = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() {});
+      // Backend codes: notice when the shop redeems it on its own phone.
+      final c = widget.claim;
+      if (timer.tick % 5 == 0 && c.isActive(DateTime.now())) {
+        RatschScope.read(context)
+            .refreshClaim(c)
+            .catchError((Object _) {}); // offline: try again
+      }
     });
   }
 

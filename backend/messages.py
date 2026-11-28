@@ -16,7 +16,10 @@ def create_message(tree_id):
     content = data.get("content") if isinstance(data, dict) else None
     if not isinstance(content, str) or not 1 <= len(content.strip()) <= 280:
         abort(400, "Content must contain between 1 and 280 characters")
-    message = Message(tree=tree, author=current_user(), content=content.strip())
+    author = current_user()
+    if author.adopted_tree_id != tree.id:
+        abort(403, "Only people who adopted this tree can leave a message")
+    message = Message(tree=tree, author=author, content=content.strip())
     db.session.add(message)
     db.session.flush()
     recipients = User.query.filter(User.adopted_tree_id == tree.id, User.id != message.author_id).all()
