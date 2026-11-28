@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -80,6 +81,28 @@ class ApiClient {
     ).query;
     final json = await _send('GET', '/trees?$query') as List<dynamic>;
     return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `GET /trees/<id>/model` → the tree's 3D model as binary glTF (`.glb`,
+  /// around 20 MB). Needs a token.
+  Future<Uint8List> treeModel(int id) async {
+    final request = http.Request('GET', Uri.parse('$baseUrl/trees/$id/model'));
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _http.send(request).timeout(const Duration(seconds: 60)),
+      );
+    } catch (_) {
+      throw const ApiException('Cannot load the 3D model right now.');
+    }
+    if (response.statusCode != 200) {
+      throw ApiException(
+        _errorMessage(response),
+        statusCode: response.statusCode,
+      );
+    }
+    return response.bodyBytes;
   }
 
   Future<(String, ApiUser)> _authRequest(

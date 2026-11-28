@@ -88,11 +88,22 @@ class Tree(db.Model):
             "notes": self.notes,
             "owner_id": self.owner_id,
             "has_model": self.model_path is not None,
-            **{f: getattr(self, f) for f in MEASUREMENT_FIELDS},
+            **{f: _finite(getattr(self, f)) for f in MEASUREMENT_FIELDS},
         }
         if include_profile:
-            data["crown_profile"] = self.crown_profile
+            data["crown_profile"] = _finite(self.crown_profile)
         return data
+
+
+def _finite(value):
+    """Replace NaN/±inf (also nested in lists/dicts) with None; they are not valid JSON."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    return value
 
 
 def haversine_m(lat1, lon1, lat2, lon2):

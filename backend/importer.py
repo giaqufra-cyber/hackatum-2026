@@ -45,7 +45,7 @@ def _float(value):
         f = float(value)
     except (TypeError, ValueError):
         return None  # '', 'NA', ...
-    return None if math.isnan(f) else f
+    return f if math.isfinite(f) else None  # NaN/inf are not valid JSON
 
 
 def _crown_layout(header):

@@ -122,9 +122,17 @@ class RatschTree {
     required this.thirsty,
     this.story,
     this.place,
+    this.backendId,
+    this.hasModel = false,
   });
 
   final String id;
+
+  /// Id in the backend (`/trees/<id>`); null for mock trees.
+  final int? backendId;
+
+  /// Whether `GET /trees/<backendId>/model` has a 3D scan of this tree.
+  final bool hasModel;
   String name;
   String species;
   String latin;

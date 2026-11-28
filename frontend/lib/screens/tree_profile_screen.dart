@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/more_menu.dart';
 import '../widgets/munich_map.dart';
 import '../widgets/tree_illustration.dart';
+import '../widgets/tree_model_view.dart';
 import 'give_flow_screen.dart';
 import 'take_flow_screen.dart';
 
@@ -42,6 +43,11 @@ class TreeProfileScreen extends StatelessWidget {
     final hanging = store.hangingFor(t.id);
     final notes = store.notesFor(t.id);
     final dist = store.distanceToM(t);
+    final illustration = TreeIllustration(
+      key: ValueKey('tree-${t.id}-$ornaments'),
+      ornamentColors: store.ornamentColors(t),
+      threshold: RatschStore.lightUpThreshold,
+    );
 
     return CustomScrollView(
       slivers: [
@@ -83,14 +89,27 @@ class TreeProfileScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SizedBox(
-                    height: 230,
-                    child: TreeIllustration(
-                      key: ValueKey('tree-${t.id}-$ornaments'),
-                      ornamentColors: store.ornamentColors(t),
-                      threshold: RatschStore.lightUpThreshold,
+                  if (t.hasModel && t.backendId != null) ...[
+                    SizedBox(
+                      height: 320,
+                      child: TreeModelView(
+                        key: ValueKey('model-${t.backendId}'),
+                        backendId: t.backendId!,
+                        fallback: illustration,
+                      ),
                     ),
-                  ),
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '3D laser scan · drag to look around',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: RatschColors.muted,
+                        ),
+                      ),
+                    ),
+                  ] else
+                    SizedBox(height: 230, child: illustration),
                 ],
               ),
             ),
