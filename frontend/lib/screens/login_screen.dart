@@ -90,35 +90,45 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const _Logo(),
-                        const SizedBox(height: 20),
-                        Text(
-                          _register
-                              ? 'Join your neighbourhood'
-                              : 'Welcome back',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _register
-                              ? 'Create an account to adopt a tree and leave gifts.'
-                              : 'Sign in to see your tree and your neighbours.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 24),
-                        // Frosted card, so the scene behind shows through softly
+                        // The whole form on a frosted card, so all text stays
+                        // readable over the scene, which shows through softly
                         ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                             child: Panel(
-                              padding: const EdgeInsets.all(16),
-                              color: RatschColors.card.withValues(alpha: 0.82),
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                24,
+                                20,
+                                12,
+                              ),
+                              color: RatschColors.card.withValues(alpha: 0.84),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  const _Logo(),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    _register
+                                        ? 'Join your neighbourhood'
+                                        : 'Welcome back',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _register
+                                        ? 'Create an account to adopt a tree and leave gifts.'
+                                        : 'Sign in to see your tree and your neighbours.',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                  const SizedBox(height: 20),
                                   TextFormField(
                                     controller: _username,
                                     enabled: !_busy,
@@ -205,8 +215,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 : 'Sign in',
                                           ),
                                   ),
-                                  // Inside the card, so they stay readable
-                                  // over the tree in the background
                                   const SizedBox(height: 8),
                                   TextButton(
                                     onPressed: _busy ? null : _toggleMode,

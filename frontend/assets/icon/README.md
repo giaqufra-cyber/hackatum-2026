@@ -1,12 +1,16 @@
-# App icon and splash
+# App icon, splash and login background
 
-`app_logo_source.webp` is the logo artwork: a low-poly tree on a cream background, as a
-rounded-square icon with a baked-in frame and shadow.
+One scene everywhere: the low-poly tree from the logo artwork in front of the Munich sky
+(sky gradient, warm sunlight, hazy skyline with Olympiaturm and Frauenkirche).
 
-`make_logo_assets.py` turns it into every icon and splash image. Platforms round icons
-themselves, so it first rebuilds a full-bleed square (cream gradient sampled from the
-artwork and extended everywhere, the inside of the rounded square laid on top with a soft
-edge), then renders each canvas as the same scene at some zoom:
+- `app_logo_source.webp`: logo artwork (tree on cream inside a rounded-square frame).
+  The tree is cut out of it automatically.
+- `render_background.html` + `skyline_wide.svg`: the sky background, rendered per canvas.
+- `make_logo_assets.py`: cuts out the tree, renders each background with headless Edge
+  and composites the tree on top.
+
+All canvases share one layout in 1024×1024 design units (the background's coordinates);
+each is a window onto it, set in `CANVASES`:
 
 | Output | Canvas | Used for |
 |---|---|---|
@@ -14,11 +18,16 @@ edge), then renders each canvas as the same scene at some zoom:
 | `adaptive_1536` | 1536×1536 | Android 8+ `mipmap-*/ic_launcher_background.png` (108 dp, 25% mask margin) |
 | `maskable_1280` | 1280×1280 | web `Icon-maskable-*` (80% safe zone) |
 | `splash_portrait` | 1440×3200 | Android `drawable-nodpi/splash.png`, iOS `LaunchImage` (cropped), `assets/splash/portrait.jpg`, `web/splash/portrait.jpg` |
-| `splash_landscape` | 2560×1440 | `assets/splash/landscape.jpg`, `web/splash/landscape.jpg` |
+| `splash_landscape` | 2560×1440 | `assets/splash/landscape.jpg` (splash and wide login), `web/splash/landscape.jpg` |
+| `login_portrait` | 1440×3200 | `assets/splash/login_portrait.jpg` (login page, tree lower on the screen) |
 
     conda run -n hackatum2026 python frontend/assets/icon/make_logo_assets.py <out_dir>
 
-then downscale each output to the platform sizes (e.g. ffmpeg, lanczos). The background
-colour `#F3EFE3` is also set in `android/.../values/colors.xml` (`splash_background`), the
-iOS `LaunchScreen.storyboard`, `web/index.html`, `web/manifest.json` and
-`lib/widgets/splash.dart`.
+(needs numpy, ffmpeg and Microsoft Edge; set `EDGE` if Edge is not in the default place),
+then downscale each output to the platform sizes (e.g. ffmpeg, lanczos; JPEG quality 3 for
+the splash JPGs). The sky colour `#CFEBF7` is also set in `android/.../values/colors.xml`
+(`splash_background`), the iOS `LaunchScreen.storyboard`, `web/index.html`,
+`web/manifest.json` and `lib/widgets/splash.dart`.
+
+The artwork uses Munich's landmarks only, not the official city emblem (Münchner Kindl) or
+the "Landeshauptstadt München" logo, which need the city's permission.
