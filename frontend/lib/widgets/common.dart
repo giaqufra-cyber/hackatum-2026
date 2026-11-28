@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../data/api.dart';
+import '../data/auth.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 
-/// Round avatar with an initial.
+/// Round user photo with an initial or anonymous icon as a fallback.
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.size = 32});
+  const Avatar(
+    this.name, {
+    super.key,
+    this.size = 32,
+    this.profilePicturePath,
+    this.backgroundColor,
+  });
 
   final String name;
   final double size;
+  final String? profilePicturePath;
+  final Color? backgroundColor;
 
   static const _palette = [
     Color(0xFF8A6D4B),
@@ -28,11 +38,14 @@ class Avatar extends StatelessWidget {
         : anonymous
         ? const Color(0xFF9A9A8E)
         : _palette[name.codeUnits.fold(0, (a, b) => a + b) % _palette.length];
-    return Container(
+    final fallback = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: backgroundColor ?? color,
+        shape: BoxShape.circle,
+      ),
       child: anonymous
           ? Icon(Icons.person_outline, size: size * 0.55, color: Colors.white)
           : Text(
@@ -43,6 +56,26 @@ class Avatar extends StatelessWidget {
                 fontSize: size * 0.42,
               ),
             ),
+    );
+    final path = profilePicturePath;
+    if (anonymous || path == null || path.isEmpty) return fallback;
+    final baseUrl = context
+        .dependOnInheritedWidgetOfExactType<AuthScope>()
+        ?.notifier
+        ?.api
+        .baseUrl;
+    final url = Uri.parse(baseUrl ?? apiBaseUrl).resolve(path);
+    return ClipOval(
+      child: Image.network(
+        url.toString(),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        frameBuilder: (context, child, frame, synchronous) =>
+            synchronous || frame != null ? child : fallback,
+        errorBuilder: (context, error, stackTrace) => fallback,
+      ),
     );
   }
 }
@@ -348,7 +381,11 @@ class NoteCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Avatar(gift.author, size: 30),
+                    Avatar(
+                      gift.author,
+                      size: 30,
+                      profilePicturePath: gift.authorProfilePicturePath,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(

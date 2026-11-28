@@ -108,9 +108,11 @@ class PartnerShop {
 
 /// Someone in a tree's community (a user who adopted it).
 class TreeMember {
-  const TreeMember(this.name, {this.since});
+  const TreeMember(this.name, {this.since, this.profilePicturePath});
 
   final String name;
+
+  final String? profilePicturePath;
 
   /// When they adopted the tree; null for mock members.
   final DateTime? since;
@@ -186,6 +188,7 @@ class Gift {
     this.report,
     this.hasPhoto = false,
     this.backendId,
+    this.authorProfilePicturePath,
   });
 
   /// A gift from `GET /trees/<id>/gifts` (or nested in a claim) on the
@@ -217,6 +220,9 @@ class Gift {
       treeId: treeId,
       tier: tier,
       author: author,
+      authorProfilePicturePath: json['anonymous'] == true
+          ? null
+          : json['author_profile_picture_path'] as String?,
       // Sealed notes of hanging things come back as null.
       note: json['note'] as String? ?? '',
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -240,6 +246,7 @@ class Gift {
   final String treeId;
   final GiftTier tier;
   final String author;
+  final String? authorProfilePicturePath;
   final String note;
   final DateTime createdAt;
 
@@ -315,6 +322,7 @@ class WallPost {
     this.pinned = false,
     this.backendId,
     this.authorId,
+    this.authorProfilePicturePath,
   });
 
   /// A message from `GET /trees/<id>/messages`.
@@ -327,6 +335,8 @@ class WallPost {
         createdAt: DateTime.parse(json['created_at'] as String),
         backendId: json['id'] as int,
         authorId: json['author_id'] as int,
+        authorProfilePicturePath:
+            json['author_profile_picture_path'] as String?,
       );
 
   final String id;
@@ -336,6 +346,7 @@ class WallPost {
 
   /// Backend user id of the author (backend messages only).
   final int? authorId;
+  final String? authorProfilePicturePath;
   final String treeId;
   final String author;
   final String text;

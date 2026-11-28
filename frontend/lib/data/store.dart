@@ -294,7 +294,13 @@ class RatschStore extends ChangeNotifier {
     }
     return [
       for (final m in members)
-        m.name == myUsername ? TreeMember(me, since: m.since) : m,
+        m.name == myUsername
+            ? TreeMember(
+                me,
+                since: m.since,
+                profilePicturePath: m.profilePicturePath,
+              )
+            : m,
     ];
   }
 
@@ -311,7 +317,12 @@ class RatschStore extends ChangeNotifier {
     try {
       final adopters = await remote!.api.treeAdopters(t.backendId!);
       _communities[t.id] = [
-        for (final a in adopters) TreeMember(a.username, since: a.adoptedAt),
+        for (final a in adopters)
+          TreeMember(
+            a.username,
+            since: a.adoptedAt,
+            profilePicturePath: a.profilePicturePath,
+          ),
       ];
       t.communitySize = adopters.length;
     } on ApiException {

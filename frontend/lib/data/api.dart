@@ -17,6 +17,7 @@ class ApiUser {
     required this.username,
     this.isAdmin = false,
     this.adoptedTreeId,
+    this.profilePicturePath,
   });
 
   factory ApiUser.fromJson(Map<String, dynamic> json) => ApiUser(
@@ -24,11 +25,13 @@ class ApiUser {
     username: json['username'] as String,
     isAdmin: json['is_admin'] as bool? ?? false,
     adoptedTreeId: json['adopted_tree_id'] as int?,
+    profilePicturePath: json['profile_picture_path'] as String?,
   );
 
   final int id;
   final String username;
   final bool isAdmin;
+  final String? profilePicturePath;
 
   /// Backend id of the tree this user adopted (at most one), or null.
   final int? adoptedTreeId;
@@ -36,17 +39,24 @@ class ApiUser {
 
 /// A user who adopted a tree (`GET /trees/<id>/adopters`).
 class ApiAdopter {
-  const ApiAdopter({required this.id, required this.username, this.adoptedAt});
+  const ApiAdopter({
+    required this.id,
+    required this.username,
+    this.adoptedAt,
+    this.profilePicturePath,
+  });
 
   factory ApiAdopter.fromJson(Map<String, dynamic> json) => ApiAdopter(
     id: json['id'] as int,
     username: json['username'] as String,
     adoptedAt: DateTime.tryParse(json['adopted_at'] as String? ?? ''),
+    profilePicturePath: json['profile_picture_path'] as String?,
   );
 
   final int id;
   final String username;
   final DateTime? adoptedAt;
+  final String? profilePicturePath;
 }
 
 /// Error from the backend, with a message that can be shown to the user.

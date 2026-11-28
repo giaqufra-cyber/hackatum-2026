@@ -204,7 +204,11 @@ class _NoteCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(gift.author, size: 24),
+              Avatar(
+                gift.author,
+                size: 24,
+                profilePicturePath: gift.authorProfilePicturePath,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -382,7 +386,11 @@ class _TicketState extends State<_Ticket> {
             children: [
               Row(
                 children: [
-                  Avatar(g.author, size: 28),
+                  Avatar(
+                    g.author,
+                    size: 28,
+                    profilePicturePath: g.authorProfilePicturePath,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

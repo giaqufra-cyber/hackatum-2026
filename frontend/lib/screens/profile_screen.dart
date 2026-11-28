@@ -99,7 +99,12 @@ class ProfileCard extends StatelessWidget {
                   ),
                   child: user == null
                       ? const Avatar('Anonymous', size: 58)
-                      : _UserAvatar(name, size: 58),
+                      : Avatar(
+                          name,
+                          size: 58,
+                          profilePicturePath: user.profilePicturePath,
+                          backgroundColor: RatschColors.leaf,
+                        ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -202,35 +207,6 @@ class ProfileCard extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Like [Avatar], but always forest green: the profile owner's colour.
-class _UserAvatar extends StatelessWidget {
-  const _UserAvatar(this.name, {required this.size});
-
-  final String name;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: RatschColors.leaf,
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        name.isEmpty ? '?' : name[0].toUpperCase(),
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: size * 0.42,
-        ),
       ),
     );
   }
