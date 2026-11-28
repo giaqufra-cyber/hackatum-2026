@@ -7,7 +7,7 @@ import admin
 import auth
 from auth import current_user
 from db import Tree, User, create_tree, db, trees_within
-from importer import import_csv
+from importer import import_csv, link_models
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
@@ -90,6 +90,14 @@ def import_csv_command(csv_path):
     """Import/update trees from a TreeML CSV and link .glb models in MODELS_DIR."""
     created, updated, linked = import_csv(csv_path, app.config["MODELS_DIR"])
     print(f"Imported trees: {created} new, {updated} updated, {linked} with a 3D model.")
+
+
+@app.cli.command("link-models")
+def link_models_command():
+    """Rescan MODELS_DIR: link new .glb files to their trees and clear missing ones."""
+    linked, cleared = link_models(app.config["MODELS_DIR"])
+    db.session.commit()
+    print(f"{linked} trees have a 3D model ({cleared} missing files unlinked).")
 
 
 @app.cli.command("make-admin")

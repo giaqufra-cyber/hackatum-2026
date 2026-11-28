@@ -87,11 +87,29 @@ def _find_models(models_dir):
     return models
 
 
+def link_models(models_dir):
+    """Sync Tree.model_path with the .glb files in models_dir (does not commit).
+
+    Links every tree that has a matching file and clears paths whose file no
+    longer exists. Returns (trees with a model, paths cleared).
+    """
+    models = _find_models(models_dir)
+    linked = cleared = 0
+    for tree in Tree.query.filter(Tree.tree_code.isnot(None) | Tree.model_path.isnot(None)):
+        path = models.get(tree.tree_code)
+        if path is None and tree.model_path and os.path.isfile(os.path.join(models_dir, tree.model_path)):
+            path = tree.model_path  # keep a manually set path whose file exists
+        if tree.model_path and path is None:
+            cleared += 1
+        tree.model_path = path
+        linked += path is not None
+    return linked, cleared
+
+
 def import_csv(csv_path, models_dir):
     """Insert or update trees from the CSV (matched by treeID). Returns (created, updated, models)."""
     existing = {t.tree_code: t for t in Tree.query.filter(Tree.tree_code.isnot(None))}
-    models = _find_models(models_dir)
-    created = updated = linked = 0
+    created = updated = 0
 
     with open(csv_path, newline="") as f:
         reader = csv.reader(f)
@@ -116,9 +134,8 @@ def import_csv(csv_path, models_dir):
             for csv_name, attr in CSV_COLUMNS.items():
                 setattr(tree, attr, _float(row[col[csv_name]]))
             tree.crown_profile = _crown_profile(row, *layout)
-            if code in models:
-                tree.model_path = models[code]
-                linked += 1
 
+    db.session.flush()  # new trees must be visible to link_models' query
+    linked, _ = link_models(models_dir)
     db.session.commit()
     return created, updated, linked
