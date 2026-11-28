@@ -449,3 +449,33 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:5001/notificatio
 For Flutter, poll the list or unread-count every 5–10 seconds while the app is
 active, and refresh on resume. Use the read endpoints after the user has viewed
 notifications; a list refresh alone does not change read status.
+
+## Current Munich weather
+
+### `GET /weather`
+
+Returns current weather for central Munich using [Open-Meteo](https://open-meteo.com/en/docs). Send a valid Bearer token. This endpoint queries the provider for each request and does not use the caller's location.
+
+**Response `200`**
+
+```json
+{
+  "location": "Munich",
+  "kind": "partlyCloudy",
+  "intensity": 0,
+  "temperature_c": 12.5,
+  "wind_speed_kmh": 8.2,
+  "is_day": true,
+  "observed_at": "2026-11-28T12:00:00Z",
+  "weather_code": 2,
+  "source": "Open-Meteo"
+}
+```
+
+`kind` is one of `clear`, `partlyCloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, or `thunder`. The spelling matches the Flutter `WeatherKind` enum. `intensity` ranges from 0 to 1 and follows the app's existing WMO code mapping. The timestamp is the provider's current-data time in UTC.
+
+**Errors:** `401` missing or invalid token · `502` provider unavailable, invalid response, or unknown weather code. A `502` returns `{"error": "Weather information is temporarily unavailable"}`; the server does not substitute a weather state.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5001/weather
+```
