@@ -7,8 +7,9 @@ from flask import Flask, Response, abort, request, send_from_directory
 import admin
 import auth
 import messages
+import notifications
 from auth import current_user
-from db import Tree, User, create_tree, db, trees_within
+from db import Notification, Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
 from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
 from weather_scene import KINDS as WEATHER_KINDS
@@ -26,6 +27,7 @@ app.config["MODELS_DIR"] = os.environ.get("MODELS_DIR", os.path.join(app.root_pa
 app.register_blueprint(auth.bp)
 app.register_blueprint(admin.bp)
 app.register_blueprint(messages.bp)
+app.register_blueprint(notifications.bp)
 db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
@@ -129,7 +131,10 @@ def adopt_tree(tree_id):
         return {"user": user.to_dict(), "tree": tree.to_dict()}
     if user.adopted_tree_id is not None:
         abort(409, f"You already adopted tree {user.adopted_tree_id}; un-adopt it first")
+    recipients = User.query.filter(User.adopted_tree_id == tree.id, User.id != user.id).all()
     user.adopted_tree = tree
+    db.session.add_all([Notification(user_id=recipient.id, actor_id=user.id, tree_id=tree.id,
+                                     type="new_adopter") for recipient in recipients])
     user.adopted_at = datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC, as SQLite stores it
     db.session.commit()
     db.session.refresh(tree)  # update adopter_count

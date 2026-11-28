@@ -4,7 +4,7 @@ from flask import Blueprint, abort, request
 from sqlalchemy.orm import joinedload
 
 from auth import current_user
-from db import Message, Tree, db
+from db import Message, Notification, Tree, User, db
 
 bp = Blueprint("messages", __name__)
 
@@ -18,6 +18,11 @@ def create_message(tree_id):
         abort(400, "Content must contain between 1 and 280 characters")
     message = Message(tree=tree, author=current_user(), content=content.strip())
     db.session.add(message)
+    db.session.flush()
+    recipients = User.query.filter(User.adopted_tree_id == tree.id, User.id != message.author_id).all()
+    db.session.add_all([Notification(user_id=user.id, actor_id=message.author_id,
+                                     tree_id=tree.id, message_id=message.id, type="new_message")
+                        for user in recipients])
     db.session.commit()
     return message.to_dict(), 201
 

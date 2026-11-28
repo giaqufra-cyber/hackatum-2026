@@ -40,6 +40,9 @@ class User(db.Model):
     adopted_tree = db.relationship("Tree", back_populates="adopters", foreign_keys=[adopted_tree_id])
     messages = db.relationship("Message", back_populates="author", cascade="all, delete-orphan")
 
+    notifications = db.relationship("Notification", foreign_keys="Notification.user_id", back_populates="recipient", cascade="all, delete-orphan")
+    acted_notifications = db.relationship("Notification", foreign_keys="Notification.actor_id", back_populates="actor", cascade="all, delete-orphan")
+
     def set_password(self, password):
         # pbkdf2 instead of werkzeug's default scrypt, which macOS system Python lacks
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")
@@ -89,6 +92,7 @@ class Tree(db.Model):
     adopters = db.relationship("User", back_populates="adopted_tree",
                                foreign_keys="User.adopted_tree_id")
     messages = db.relationship("Message", back_populates="tree", cascade="all, delete-orphan")
+    notifications = db.relationship("Notification", back_populates="tree", cascade="all, delete-orphan")
     adopter_count = db.column_property(
         db.select(db.func.count(User.id)).where(User.adopted_tree_id == id)
         .correlate_except(User).scalar_subquery())
@@ -126,9 +130,49 @@ class Message(db.Model):
     tree = db.relationship("Tree", back_populates="messages")
     author = db.relationship("User", back_populates="messages")
 
+    notifications = db.relationship("Notification", back_populates="message", cascade="all, delete-orphan")
+
     def to_dict(self):
         return {"id": self.id, "tree_id": self.tree_id, "author_id": self.author_id,
                 "author_username": self.author.username, "content": self.content,
+                "created_at": self.created_at.isoformat() + "Z"}
+
+
+class Notification(db.Model):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        db.CheckConstraint("(type = 'new_message' AND message_id IS NOT NULL) OR "
+                           "(type = 'new_adopter' AND message_id IS NULL)", name="ck_notification_event"),
+        db.UniqueConstraint("user_id", "message_id", name="uq_notification_recipient_message"),
+        db.Index("ix_notifications_recipient_read_created", "user_id", "is_read", "created_at", "id"),
+        db.Index("ix_notifications_recipient_created", "user_id", "created_at", "id"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    actor_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
+    message_id = db.Column(db.Integer, db.ForeignKey("messages.id", ondelete="CASCADE"))
+    type = db.Column(db.String(20), nullable=False)
+    is_read = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    recipient = db.relationship("User", foreign_keys=[user_id], back_populates="notifications")
+    actor = db.relationship("User", foreign_keys=[actor_id], back_populates="acted_notifications")
+    tree = db.relationship("Tree", back_populates="notifications")
+    message = db.relationship("Message", back_populates="notifications")
+
+    def to_dict(self):
+        username = self.actor.username
+        if self.type == "new_message":
+            title = "A little kindness for your tree"
+            body = f"{username} left a new message on your tree."
+        else:
+            title = "Your tree community is growing"
+            body = f"{username} joined your tree community."
+        return {"id": self.id, "type": self.type, "user_id": self.user_id,
+                "actor_id": self.actor_id, "actor_username": username, "tree_id": self.tree_id,
+                "tree_code": self.tree.tree_code, "message_id": self.message_id,
+                "title": title, "body": body, "is_read": self.is_read,
                 "created_at": self.created_at.isoformat() + "Z"}
 
 

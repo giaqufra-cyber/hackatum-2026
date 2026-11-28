@@ -1,0 +1,15 @@
+{% extends "admin/base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<h1>Notifications</h1>
+<form class="row" method="get">
+  <input type="search" name="recipient" value="{{ recipient }}" placeholder="Recipient username">
+  <select name="type"><option value="">All events</option>{% for value in ['new_message', 'new_adopter'] %}<option value="{{ value }}" {{ 'selected' if value == event_type }}>{{ value }}</option>{% endfor %}</select>
+  <select name="read"><option value="">All statuses</option><option value="true" {{ 'selected' if read == 'true' }}>Read</option><option value="false" {{ 'selected' if read == 'false' }}>Unread</option></select>
+  <button>Filter</button>
+</form>
+<div class="card"><table>
+<tr><th>ID</th><th>Recipient</th><th>Actor</th><th>Event</th><th>Tree ID</th><th>Tree code</th><th>Message ID</th><th>Status</th><th>Created (UTC)</th></tr>
+{% for n in notifications %}<tr><td>{{ n.id }}</td><td>{{ n.recipient.username }}</td><td>{{ n.actor.username }}</td><td>{{ n.type }}</td><td>{{ n.tree_id }}</td><td>{{ n.tree.tree_code or '' }}</td><td>{{ n.message_id if n.message_id is not none else '' }}</td><td>{{ 'Read' if n.is_read else 'Unread' }}</td><td>{{ n.created_at }}</td></tr>{% else %}<tr><td colspan="9">No notifications found</td></tr>{% endfor %}
+</table></div>
+{% endblock %}
