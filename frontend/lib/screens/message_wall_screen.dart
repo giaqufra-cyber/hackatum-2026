@@ -96,8 +96,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (members.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
+              Padding(
+                padding: const EdgeInsets.all(16),
                 child: Text(
                   'No one else adopted this tree yet.',
                   style: TextStyle(color: RatschColors.muted),
@@ -268,8 +268,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       ),
                     )
                   else if (posts.isEmpty && store.hasRemoteWall(t))
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
                           'No messages hanging here for you.',
@@ -303,7 +303,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: RatschColors.line),
                     ),
-                    child: const Text(
+                    child: Text(
                       'Messages hang here for one person and let go of the '
                       'tree once they are read.',
                       textAlign: TextAlign.center,
@@ -722,7 +722,7 @@ class _SealedCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.mail_outline, color: RatschColors.gold),
+              Icon(Icons.mail_outline, color: RatschColors.gold),
             ],
           ),
         ),
@@ -761,7 +761,7 @@ class _OpenedMessage extends StatelessWidget {
                 ),
                 Text(
                   timeAgo(post.createdAt, now),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: RatschColors.muted,
                   ),
@@ -777,7 +777,7 @@ class _OpenedMessage extends StatelessWidget {
         children: [
           Text(post.text, style: const TextStyle(fontSize: 15, height: 1.4)),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'Once you close it, it lets go of the tree.',
             style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
           ),
@@ -807,7 +807,7 @@ class _MessageCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: pinned ? RatschColors.forest : RatschColors.card,
+        color: RatschColors.card,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: RatschColors.line),
       ),
@@ -829,7 +829,7 @@ class _MessageCard extends StatelessWidget {
                     Text(
                       'For ${post.recipient ?? 'a neighbour'} · '
                       'waiting to be read',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
                         color: RatschColors.ink,
@@ -837,7 +837,7 @@ class _MessageCard extends StatelessWidget {
                     ),
                     Text(
                       timeAgo(post.createdAt, now),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: RatschColors.muted,
                       ),
@@ -845,14 +845,12 @@ class _MessageCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (pinned)
-                Icon(Icons.push_pin, size: 16, color: RatschColors.gold),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,
                   tooltip: 'Delete',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.delete_outline,
                     size: 18,
                     color: RatschColors.muted,
@@ -863,7 +861,7 @@ class _MessageCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             post.text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13.5,
               height: 1.4,
               color: RatschColors.ink,

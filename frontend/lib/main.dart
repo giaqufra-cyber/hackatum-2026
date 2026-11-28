@@ -70,12 +70,18 @@ class RatschApp extends StatelessWidget {
       auth: auth,
       child: RatschScope(
         store: store,
-        child: MaterialApp(
-          title: 'Unterm Baum',
-          debugShowCheckedModeBanner: false,
-          theme: buildRatschTheme(),
-          scrollBehavior: const _NoStretchScrollBehavior(),
-          home: AuthGate(playActivation: playActivation),
+        child: ThemeScope(
+          controller: theme,
+          child: RestyleOnThemeChange(
+            controller: theme,
+            builder: (context) => MaterialApp(
+              title: 'Unterm Baum',
+              debugShowCheckedModeBanner: false,
+              theme: buildRatschTheme(),
+              scrollBehavior: const _NoStretchScrollBehavior(),
+              home: AuthGate(playActivation: playActivation),
+            ),
+          ),
         ),
       ),
     );

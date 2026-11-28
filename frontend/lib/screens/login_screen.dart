@@ -253,7 +253,7 @@ class _Logo extends StatelessWidget {
           child: const Icon(Icons.park, color: Colors.white, size: 38),
         ),
         const SizedBox(height: 10),
-        const Text(
+        Text(
           'Unterm Baum',
           style: TextStyle(
             fontSize: 15,

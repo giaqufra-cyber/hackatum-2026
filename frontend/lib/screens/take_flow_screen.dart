@@ -61,7 +61,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                   ? 'This note is pinned: it stays on the tree.'
                   : 'Now that you read it, it is gone from the tree for you. '
                         'Your neighbours can still find it.',
-              style: const TextStyle(fontSize: 11.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
             ),
           ],
         ),
@@ -230,7 +230,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
           const SizedBox(height: 24),
           SectionHeader('Notes on ${t.name}', icon: GiftTier.words.icon),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'You read each note once, then it is gone for you. Your '
             'neighbours still find it until they read it too. Pinned notes '
             'stay.',
@@ -270,46 +270,19 @@ class _NoteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: RatschColors.soft(const Color(0xFFFFF8E6)),
+    final open = gift.noteOpen;
+    return Material(
+      color: RatschColors.soft(const Color(0xFFFFF8E6)),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: open ? null : onRead,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: RatschColors.sandDark),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Avatar(
-                gift.author,
-                size: 24,
-                profilePicturePath: gift.authorProfilePicturePath,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  gift.author,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                timeAgo(gift.createdAt, now),
-                style: TextStyle(fontSize: 11, color: RatschColors.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '“${gift.note}”',
-            style: const TextStyle(
-              fontSize: 15,
-              height: 1.4,
-              fontStyle: FontStyle.italic,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: gift.pinned ? RatschColors.forest : RatschColors.sandDark,
             ),
           ),
           child: Column(
@@ -333,7 +306,7 @@ class _NoteCard extends StatelessWidget {
                     ),
                   ),
                   if (gift.pinned)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(right: 4),
                       child: Icon(
                         Icons.push_pin,
@@ -343,7 +316,7 @@ class _NoteCard extends StatelessWidget {
                     ),
                   Text(
                     timeAgo(gift.createdAt, now),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: RatschColors.muted,
                     ),
@@ -361,14 +334,14 @@ class _NoteCard extends StatelessWidget {
                   ),
                 )
               else
-                const Row(
+                Row(
                   children: [
                     Icon(
                       Icons.mail_outline,
                       size: 18,
                       color: RatschColors.forest,
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Tap to read. Then it is gone for you.',
