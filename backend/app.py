@@ -24,6 +24,18 @@ app.register_blueprint(admin.bp)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
 
+
+@app.after_request
+def add_cors_headers(response):
+    """Let the Flutter web app (served from another localhost port) call the API.
+
+    Auth uses a Bearer token, not cookies, so a wildcard origin is safe here.
+    """
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    return response
+
 with app.app_context():
     db.create_all()
 

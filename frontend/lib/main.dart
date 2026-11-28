@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'data/auth.dart';
 import 'data/store.dart';
+import 'screens/login_screen.dart';
 import 'screens/map_screen.dart';
 import 'screens/merchant_screen.dart';
 import 'screens/message_wall_screen.dart';
@@ -9,29 +11,59 @@ import 'theme.dart';
 import 'widgets/bottom_nav.dart';
 
 void main() {
-  runApp(RatschApp(store: RatschStore()));
+  runApp(RatschApp(store: RatschStore(), auth: AuthStore()..restore()));
 }
 
 class RatschApp extends StatelessWidget {
-  const RatschApp({super.key, required this.store, this.playActivation = true});
+  RatschApp({
+    super.key,
+    required this.store,
+    AuthStore? auth,
+    this.playActivation = true,
+  }) : auth = auth ?? AuthStore.guest();
 
   final RatschStore store;
+
+  /// Login state. Defaults to guest mode (no login screen), used by tests.
+  final AuthStore auth;
 
   /// Animate the map filling with trees on start (off in tests).
   final bool playActivation;
 
   @override
   Widget build(BuildContext context) {
-    return RatschScope(
-      store: store,
-      child: MaterialApp(
-        title: 'Ratsch-Baum',
-        debugShowCheckedModeBanner: false,
-        theme: buildRatschTheme(),
-        scrollBehavior: const _NoStretchScrollBehavior(),
-        home: HomeShell(playActivation: playActivation),
+    return AuthScope(
+      auth: auth,
+      child: RatschScope(
+        store: store,
+        child: MaterialApp(
+          title: 'Ratsch-Baum',
+          debugShowCheckedModeBanner: false,
+          theme: buildRatschTheme(),
+          scrollBehavior: const _NoStretchScrollBehavior(),
+          home: AuthGate(playActivation: playActivation),
+        ),
       ),
     );
+  }
+}
+
+/// Shows the login screen until the user signs in or continues as guest.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key, this.playActivation = true});
+
+  final bool playActivation;
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (AuthScope.of(context).status) {
+      AuthStatus.restoring => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      AuthStatus.signedOut => const LoginScreen(),
+      AuthStatus.guest ||
+      AuthStatus.signedIn => HomeShell(playActivation: playActivation),
+    };
   }
 }
 
