@@ -417,11 +417,11 @@ Errors: `400` invalid content or JSON, or `recipient_id` missing / yourself / no
 
 ### `GET /trees/<id>/messages`
 
-The messages at this tree that you left or that are for you, newest first, or `[]`. Optional query parameter `after_id=<message id>` returns only messages with a larger id (the app polls this while you stand at a tree to check for new messages). Errors: `400` `after_id` is not an integer · `401` missing or invalid token · `404` tree not found.
+The messages at this tree that you left or that are for you, newest first, or `[]`. Only adopters read messages: if you have not adopted this tree, the list is always `[]`. Optional query parameter `after_id=<message id>` returns only messages with a larger id (the app polls this while you stand at a tree to check for new messages). Errors: `400` `after_id` is not an integer · `401` missing or invalid token · `404` tree not found.
 
 ### `POST /messages/<id>/read`
 
-The recipient has read the message: it is deleted (with its notification). Returns `204`. Errors: `401` · `403` you are not the recipient · `404` message not found.
+The recipient has read the message: it is deleted (with its notification). Returns `204`. Errors: `401` · `403` you are not the recipient, or you no longer adopt this tree · `404` message not found.
 
 ### `DELETE /messages/<id>`
 
@@ -478,7 +478,7 @@ All gifts of a tree, newest first. Hanging things are the `thing` gifts with `cl
 
 ### `POST /gifts/<id>/read`
 
-Opens a note (`words` gift) and returns it with its text. Each person reads a note once: afterwards it is gone from the tree **for them** (no longer listed for them), unless it is pinned. Everyone else, its author included, still finds it until they read it themselves. The note itself is never deleted and still counts for its author's stats. Errors: `404` no such note, or you already read it.
+Opens a note (`words` gift) and returns it with its text. Each person reads a note once: afterwards it is gone from the tree **for them** (no longer listed for them), unless it is pinned. Everyone else, its author included, still finds it until they read it themselves. The note itself is never deleted and still counts for its author's stats. Only people who adopted the tree can read its notes. Errors: `403` you have not adopted this tree · `404` no such note, or you already read it.
 
 ### `PUT /gifts/<id>/pin`
 
@@ -494,7 +494,7 @@ Counts for your profile: `{"gifts_given": 5, "care_actions": 2, "wall_posts": 3}
 
 ### `POST /gifts/<id>/claim`
 
-Take a hanging thing. Response `201`: the claim with its `code` and the `gift`, including the note. Errors: `400` not a thing · `404` gift not found · `409` already taken · `429` you already took a gift in the last 7 days.
+Take a hanging thing. Only people who adopted the tree can take its gifts. Response `201`: the claim with its `code` and the `gift`, including the note. Errors: `400` not a thing · `403` you have not adopted this tree · `404` gift not found · `409` already taken · `429` you already took a gift in the last 7 days.
 
 ### `GET /me/claims`
 

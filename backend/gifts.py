@@ -48,6 +48,12 @@ def _new_code():
             return code
 
 
+def _require_adopter(user, tree_id, action):
+    """Only people who adopted the tree may take its gifts or read its notes."""
+    if user.adopted_tree_id != tree_id:
+        abort(403, f"Only people who adopted this tree can {action}")
+
+
 def _gift_query():
     return Gift.query.options(joinedload(Gift.author), joinedload(Gift.claim),
                               joinedload(Gift.reads))
@@ -130,6 +136,7 @@ def read_note(gift_id):
     else still finds it until they read it themselves."""
     gift = _note_or_404(gift_id)
     user = current_user()
+    _require_adopter(user, gift.tree_id, "read its notes")
     if not gift.on_tree_for(user):
         abort(404, "You already read this note")
     if not gift.read_by(user):
@@ -181,6 +188,7 @@ def claim_gift(gift_id):
     user = current_user()
     if gift.tier != "thing":
         abort(400, "Only hanging things can be taken")
+    _require_adopter(user, gift.tree_id, "take its gifts")
     if gift.claim is not None:
         abort(409, "This gift was already taken")
     now = _now()
