@@ -7,12 +7,13 @@ All POST forms carry a CSRF token stored in the session.
 
 import secrets
 
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
+from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template,
                    request, send_from_directory, session, url_for)
 from sqlalchemy import func
 
 import auth
 from db import MEASUREMENT_FIELDS, Tree, User, db
+from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
 
 bp = auth.token_exempt(Blueprint("admin", __name__, url_prefix="/admin"))
 
@@ -182,6 +183,12 @@ def tree_detail(tree_id):
 @bp.get("/trees/<int:tree_id>/model")
 def tree_model(tree_id):
     tree = db.session.get(Tree, tree_id) or abort(404)
+    if request.args.get("style") == "cute":
+        detail = request.args.get("detail", DEFAULT_DETAIL)
+        if detail not in DETAIL_LEVELS:
+            abort(400)
+        return Response(build_stylized_glb(tree, detail), mimetype="model/gltf-binary", headers={
+            "Content-Disposition": f"attachment; filename=tree_{tree.id}_cute_{detail}.glb"})
     if tree.model_path is None:
         abort(404)
     return send_from_directory(current_app.config["MODELS_DIR"], tree.model_path,

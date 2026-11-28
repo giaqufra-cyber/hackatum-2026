@@ -36,6 +36,8 @@ flask --app app make-admin <username>
 
 `flask --app app import-csv <file.csv>` loads a TreeML dataset CSV. Trees are matched by `treeID`, so re-running it updates existing trees instead of duplicating them. Any `.glb` file in `MODELS_DIR` named `<treeID>.glb` or `<treeID>_<suffix>.glb` (e.g. `..._realistic.glb`) is linked to its tree.
 
+To save the cute models as files (e.g. to bundle them in the app), run `flask --app app export-cute`. It writes `<treeID>_cute.glb` for every tree to `MODELS_DIR/stylized/` (change with `--out <folder>`; choose the density with `--detail low|medium|high`; leave out the grass tile with `--no-ground`). The API doesn't need these files; it generates cute models on request.
+
 After adding, renaming or deleting `.glb` files, run `flask --app app link-models`. It links new models and unlinks trees whose file is gone, without needing the CSV.
 
 ---
@@ -70,7 +72,7 @@ Create an account. Returns a token directly, so no separate login is needed.
 ```json
 {
   "token": "eyJ1aWQiOjF9.Z0x...",
-  "user": { "id": 1, "username": "alice", "is_admin": false }
+  "user": { "id": 1, "username": "alice", "is_admin": false, "adopted_tree_id": null, "adopted_at": null }
 }
 ```
 
@@ -91,7 +93,7 @@ Returns the user the token belongs to.
 **Response `200`**
 
 ```json
-{ "id": 1, "username": "alice", "is_admin": false }
+{ "id": 1, "username": "alice", "is_admin": false, "adopted_tree_id": 499, "adopted_at": "2026-11-28T04:13:50.997725Z" }
 ```
 
 **Errors:** `401` missing, invalid or expired token
@@ -122,6 +124,7 @@ Returns the user the token belongs to.
 | `notes`                 | string \| null |                                                          |
 | `owner_id`              | int \| null    | User who created the tree; `null` for imported trees     |
 | `has_model`             | bool           | Whether `GET /trees/<id>/model` has a 3D model           |
+| `adopter_count`         | int            | How many users adopted this tree                         |
 | `crown_profile`         | object \| null | Only on `GET /trees/<id>`, see below                     |
 | `distance_m`            | float          | Only on radius searches                                  |
 
@@ -184,7 +187,7 @@ GET /trees?south=48.14&west=11.55&north=48.15&east=11.57
     "height": 11.42, "dbh": 0.22,
     "crown_start_height": 1.9, "crown_diameter_max": 6.57, "crown_projection_area": 34.17,
     "total_volume": 2750.88, "trunk_volume": 2202.26, "crown_volume": 548.63,
-    "notes": null, "owner_id": null, "has_model": false,
+    "notes": null, "owner_id": null, "has_model": false, "adopter_count": 0,
     "distance_m": 0.5
   }
 ]
@@ -200,9 +203,81 @@ One tree with all fields, including `crown_profile` (about 7 KB).
 
 ### `GET /trees/<id>/model`
 
-Download the tree's 3D model as a binary glTF file (`.glb`, content type `model/gltf-binary`). Check `has_model` first. Models are large (around 20 MB) and contain two meshes: bark and leaves.
+Download a 3D model of the tree as a binary glTF file (`.glb`, content type `model/gltf-binary`).
 
-**Errors:** `401` not logged in · `404` tree not found or tree has no model
+| Param   | Values                              | Description |
+|---------|-------------------------------------|-------------|
+| `style` | `realistic` (default), `cute`       | Which model to return |
+| `detail` | `low`, `medium`, `high`            | Polygon density of `cute` models; default is `DEFAULT_DETAIL` in `stylize.py` (ignored for `realistic`) |
+| `ground` | `true` (default), `false`          | `cute` only: stand the tree on a small grass tile with flowers |
+
+- **`realistic`:** the scanned model from `MODELS_DIR`. Only available when `has_model` is `true`. Large (around 20 MB), with two meshes: bark and leaves.
+- **`cute`:** a low-poly toy version generated from the tree's measurements. Available for **every** tree and generated on request. Size and speed depend on `detail`:
+
+  | `detail` | Average size (with ground) | Time per tree |
+  |----------|----------------------------|---------------|
+  | `low`    | 49 KB                      | ~5 ms         |
+  | `medium` | 112 KB                     | ~10 ms        |
+  | `high`   | 335 KB                     | ~32 ms        |
+
+  The grass tile adds about 25–35 KB; `ground=false` leaves it out.
+
+  The presets are defined in `DETAIL_LEVELS` at the top of `backend/stylize.py`. Edit them to fine-tune polygon counts.
+  - Each species has its own look: crown shape (e.g. columnar poplar, heart-shaped linden, broad dome for horse chestnut/beech/plane, airy with visible branches for black locust/ash, vase for elm, umbrella for honey locust, tiered cones for spruce, dense clumps for yew), its own leaf colours, and details such as blossoms (cherry, pear, magnolia), flower candles (horse chestnut), apples, red berries (yew, whitebeam), a white banded birch trunk and a mottled plane-tree trunk. Unknown species get a round default.
+  - The crown's size and lean come from the real measurements; proportions are exaggerated per species to look cute. Styles are defined in `SPECIES_STYLES` in `backend/stylize.py`.
+  - **Ground:** a slightly rugged, low-poly grass disc (about 1.3× the crown radius) with a thin earthy rim and 4–9 small flowers (white, yellow, pink or lilac). Its top is at roughly y = 0 and the rim reaches down to about −0.1× its radius.
+  - Units are metres, Y is up, the origin is the base of the trunk (ground level). Flat-shaded, no textures. Materials: `bark`, `bark_detail`, `leaves_dark`, `leaves_light`, `accent`, and with ground `grass`, `grass_light`, `dirt`, `flower_stem`, `flower_<colour>` (only those a tree uses).
+  - The same tree always produces the same model, but it changes if the tree's measurements are edited.
+
+```
+GET /trees/499/model?style=cute
+GET /trees/499/model?style=cute&detail=low
+GET /trees/499/model?style=cute&ground=false
+```
+
+**Errors:** `400` unknown `style` or `detail` · `401` not logged in · `404` tree not found, or `realistic` requested and the tree has no scanned model
+
+### Adoption
+
+Every user can adopt **at most one** tree; a tree can be adopted by any number of users. The user's current adoption is in `adopted_tree_id` / `adopted_at` of `GET /auth/me` (timestamps are UTC). Deleting a tree un-adopts it for everyone.
+
+#### `POST /trees/<id>/adopt`
+
+Adopt this tree as the logged-in user. Adopting the tree you already adopted is a no-op.
+
+**Response `201`** (`200` if already adopted):
+
+```json
+{
+  "user": { "id": 1, "username": "alice", "is_admin": false, "adopted_tree_id": 499, "adopted_at": "2026-11-28T04:13:50.997725Z" },
+  "tree": { "id": 499, "type": "Tilia cordata", "adopter_count": 3, "...": "..." }
+}
+```
+
+**Errors:** `401` not logged in · `404` tree not found · `409` you already adopted a different tree (un-adopt it first)
+
+#### `DELETE /trees/<id>/adopt`
+
+Un-adopt this tree.
+
+**Response:** `204` with an empty body
+
+**Errors:** `401` not logged in · `404` you haven't adopted this tree
+
+#### `GET /trees/<id>/adopters`
+
+Users who adopted this tree, earliest first.
+
+**Response `200`**
+
+```json
+[
+  { "id": 1, "username": "alice", "adopted_at": "2026-11-28T04:13:50.997725Z" },
+  { "id": 2, "username": "bob", "adopted_at": "2026-11-28T05:01:12.120000Z" }
+]
+```
+
+**Errors:** `401` not logged in · `404` tree not found
 
 ### `POST /trees`
 
@@ -242,7 +317,7 @@ Delete a tree. Only the tree's owner or an admin can do this. Imported trees hav
 | `401`  | Missing/invalid token, or wrong credentials  |
 | `403`  | Logged in, but not allowed (e.g. not owner)  |
 | `404`  | Resource not found                           |
-| `409`  | Conflict (username already taken)            |
+| `409`  | Conflict (username already taken, or already adopted a different tree) |
 | `500`  | Server error                                 |
 
 > **Note:** error responses are currently Flask's default **HTML** pages, not JSON. Clients should rely on the status code. The message text is in the HTML body.

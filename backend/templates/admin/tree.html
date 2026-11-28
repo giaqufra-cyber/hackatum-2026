@@ -23,8 +23,11 @@
 <div class="card">
   <table>
     <tr><th>Owner</th><td>{{ tree.owner.username if tree.owner else '—' }}</td></tr>
+    <tr><th>Adopted by</th><td>{% for u in tree.adopters %}{{ u.username }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td></tr>
     <tr><th>Crown profile</th><td>{% if tree.crown_profile %}{{ tree.crown_profile.heights_m | length }} height slices × {{ tree.crown_profile.azimuths_deg | length }} directions{% else %}—{% endif %}</td></tr>
     <tr><th>3D model</th><td>{% if tree.model_path %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id) }}">{{ tree.model_path }}</a>{% else %}—{% endif %}</td></tr>
+    <tr><th>Cute model</th><td>Download .glb:
+      {% for level in ['low', 'medium', 'high'] %}<a href="{{ url_for('admin.tree_model', tree_id=tree.id, style='cute', detail=level) }}">{{ level }}</a>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
   </table>
 </div>
 
