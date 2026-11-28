@@ -14,6 +14,7 @@ import 'models.dart';
 class RatschStore extends ChangeNotifier {
   RatschStore({
     this.simulateGps = true,
+    this.allowSimulatedAlerts = false,
     DateTime Function()? clock,
     this.remote,
   }) : _clock = clock ?? DateTime.now {
@@ -30,6 +31,7 @@ class RatschStore extends ChangeNotifier {
 
   /// Animate a walk towards the tree in GPS checks (off in tests).
   final bool simulateGps;
+  final bool allowSimulatedAlerts;
   final DateTime Function() _clock;
   DateTime get now => _clock();
 
@@ -426,6 +428,10 @@ class RatschStore extends ChangeNotifier {
   /// notifications: kept across app restarts, your own posts never count).
   /// Checked by [checkAdoptedTreeMessages], wherever you are.
   final Map<String, int> _unreadOnBackend = {};
+  final Map<String, int> _unreadPersonal = {};
+  int _messageCountRequest = 0;
+
+  int unreadPersonalMessages(String treeId) => _unreadPersonal[treeId] ?? 0;
 
   /// Bumped by [forgetUser]; answers to requests made for the user before
   /// are dropped.
@@ -440,6 +446,8 @@ class RatschStore extends ChangeNotifier {
     _userEpoch++;
     _wallSeenId.clear();
     _unreadOnBackend.clear();
+    _unreadPersonal.clear();
+    _messageCountRequest++;
     _wall.removeWhere((treeId, _) => _byId[treeId]?.backendId != null);
     _wallLoaded.clear();
     _gifts.removeWhere((g) => g.backendId != null);
@@ -457,18 +465,25 @@ class RatschStore extends ChangeNotifier {
   Future<void> checkAdoptedTreeMessages() async {
     final t = adoptedTree;
     if (!usesRemote || t?.backendId == null) return;
+    final api = remote!.api;
     final epoch = _userEpoch;
+    final request = ++_messageCountRequest;
     try {
-      final unread = await remote!.api.unreadMessageCount(t!.backendId!);
-      // Left the tree meanwhile, or someone else signed in
-      if (adoptedTreeId != t.id || epoch != _userEpoch) return;
+      final counts = await api.unreadMessageCounts(t!.backendId!);
+      if (adoptedTreeId != t.id ||
+          epoch != _userEpoch ||
+          request != _messageCountRequest)
+        return;
+      final unread = counts.alerts;
       final changed = _unreadOnBackend[t.id] != unread;
+      final personalChanged = _unreadPersonal[t.id] != counts.personal;
       _unreadOnBackend[t.id] = unread;
+      _unreadPersonal[t.id] = counts.personal;
+      if (changed || personalChanged) notifyListeners();
       // Load the wall, so it shows the new messages when opened
       if (unread > 0 && (changed || !_wallLoaded.contains(t.id))) {
         await checkWall(t.id);
       }
-      if (changed) notifyListeners();
     } catch (_) {
       // offline or a bad answer: keep what we have, try again next time
     }
@@ -487,11 +502,12 @@ class RatschStore extends ChangeNotifier {
   /// what arrived since you last looked ([checkWall] / [checkNearbyWalls]).
   int newWallCount(String treeId) {
     final unread = _unreadOnBackend[treeId];
-    if (unread != null) return unread; // your adopted tree
-    final seen = _wallSeenId[treeId] ?? 0;
-    return (_wall[treeId] ?? const <WallPost>[])
-        .where((p) => p.backendId > seen)
+    final seen = _wallSeenId[treeId];
+    if (unread != null && seen == null) return unread;
+    final unseenPosts = (_wall[treeId] ?? const <WallPost>[])
+        .where((p) => p.backendId > (seen ?? 0))
         .length;
+    return unread == null ? unseenPosts : math.min(unread, unseenPosts);
   }
 
   /// Notes on [treeId] (for everyone) that you haven't read yet, not your
@@ -515,16 +531,8 @@ class RatschStore extends ChangeNotifier {
     return (notes: math.min(notes, 3 - personal), personal: personal);
   }
 
-  /// The wall is on screen: everything on it counts as seen.
+  /// Clears the wall's local badge. Nearby alerts have their own receipt.
   void markWallSeen(String treeId) {
-    if ((_unreadOnBackend[treeId] ?? 0) > 0) {
-      _unreadOnBackend[treeId] = 0;
-      final id = tree(treeId).backendId;
-      if (usesRemote && id != null) {
-        remote!.api.markMessagesRead(id).catchError((Object _) {});
-      }
-      notifyListeners();
-    }
     final newest = _newestWallId(treeId);
     if ((_wallSeenId[treeId] ?? 0) >= newest) return;
     _wallSeenId[treeId] = newest;
@@ -534,9 +542,13 @@ class RatschStore extends ChangeNotifier {
   /// You (its recipient) have read [p] (`POST /messages/<id>/read`): it is
   /// gone. Throws [ApiException] on failure.
   Future<void> readWallPost(WallPost p) async {
-    await remote!.api.readMessage(p.backendId);
+    final api = remote!.api;
+    final token = api.token;
+    await api.readMessage(p.backendId);
+    if (api.token != token) return;
     _wall[p.treeId]?.removeWhere((q) => q.backendId == p.backendId);
     notifyListeners();
+    await checkAdoptedTreeMessages();
   }
 
   /// Checks a backend tree's wall for new messages: the whole wall the first
@@ -546,16 +558,21 @@ class RatschStore extends ChangeNotifier {
   Future<int> checkWall(String treeId) async {
     final t = tree(treeId);
     if (!hasRemoteWall(t)) return 0;
+    final api = remote!.api;
+    final token = api.token;
     if (!_wallLoaded.contains(treeId)) {
       final before = _newestWallId(treeId);
       await loadWall(treeId);
-      return _wall[treeId]!.where((p) => p.backendId > before).length;
+      if (api.token != token) return 0;
+      return (_wall[treeId] ?? const [])
+          .where((p) => p.backendId > before)
+          .length;
     }
-    final json = await remote!.api.treeMessages(
+    final json = await api.treeMessages(
       t.backendId!,
       afterId: _newestWallId(treeId),
     );
-    if (json.isEmpty) return 0;
+    if (api.token != token || json.isEmpty) return 0;
     final list = _wall.putIfAbsent(treeId, () => []);
     for (final m in json) {
       final post = WallPost.fromJson(treeId, m);
@@ -768,13 +785,20 @@ class RatschStore extends ChangeNotifier {
 
   /// Accuracy of the last real GPS fix in metres.
   double? gpsAccuracyM;
+  DateTime? gpsFixAt;
 
   /// Why real GPS is not used right now (null while [gpsLive]).
   String? gpsStatus = 'Waiting for GPS…';
 
   /// A real GPS fix from the phone. Fixes outside the map area (greater
   /// Munich) are ignored so the app keeps working with the demo position there.
-  void updateGps(double lat, double lon, {double? accuracyM}) {
+  void updateGps(
+    double lat,
+    double lon, {
+    double? accuracyM,
+    DateTime? fixAt,
+    bool cached = false,
+  }) {
     final inside =
         lat >= regionSouth &&
         lat <= regionNorth &&
@@ -790,6 +814,7 @@ class RatschStore extends ChangeNotifier {
     }
     _lastGps = LatLon(lat, lon);
     gpsAccuracyM = accuracyM;
+    gpsFixAt = cached ? null : fixAt ?? now;
     if (demoOverride) return; // a debug teleport holds the position
     gpsLive = true;
     gpsStatus = null;
@@ -804,6 +829,9 @@ class RatschStore extends ChangeNotifier {
   /// Asks the phone for a fresh fix, retrying permission and location
   /// services if GPS isn't running (set by `GpsTracker`).
   Future<void> Function()? requestGps;
+
+  /// Gets a fresh fix without prompting for permission.
+  Future<void> Function()? refreshGps;
 
   /// Take the position over for debugging, even while real GPS is live.
   void startDemoPosition() {
@@ -820,7 +848,7 @@ class RatschStore extends ChangeNotifier {
       demoOverride = false;
       final last = _lastGps;
       if (last != null) {
-        updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
+        updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM, cached: true);
       } else {
         gpsStatus = 'Waiting for GPS…';
         notifyListeners();
@@ -978,6 +1006,7 @@ class RatschStore extends ChangeNotifier {
     old.communitySize = math.max(0, old.communitySize - 1);
     adoptedTreeId = null;
     _unreadOnBackend.remove(old.id);
+    _unreadPersonal.remove(old.id);
     refreshCommunity(old);
     notifyListeners();
   }
@@ -1243,12 +1272,15 @@ class RatschStore extends ChangeNotifier {
     if (!hasRemoteWall(t)) {
       throw StateError('Log in to leave messages at ${t.name}');
     }
-    final json = await remote!.api.postTreeMessage(
+    final api = remote!.api;
+    final token = api.token;
+    final json = await api.postTreeMessage(
       t.backendId!,
       text.trim(),
       recipientId: recipientId,
     );
     final post = WallPost.fromJson(treeId, json);
+    if (api.token != token) return post;
     final allSeen = newWallCount(treeId) == 0;
     final list = _wall.putIfAbsent(treeId, () => []);
     // A poll may have fetched it already.
@@ -1264,10 +1296,14 @@ class RatschStore extends ChangeNotifier {
   /// Deletes a message you left (`DELETE /messages/<id>`; admins may delete
   /// any). Throws [ApiException] on failure.
   Future<void> deleteWallPost(WallPost p) async {
-    await remote!.api.deleteMessage(p.backendId);
-    _wall[p.treeId]?.remove(p);
+    final api = remote!.api;
+    final token = api.token;
+    await api.deleteMessage(p.backendId);
+    if (api.token != token) return;
+    _wall[p.treeId]?.removeWhere((post) => post.backendId == p.backendId);
     _refreshStats();
     notifyListeners();
+    await checkAdoptedTreeMessages();
   }
 
   /// Demo helper: lets the second phone take another gift. With the backend

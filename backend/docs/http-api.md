@@ -55,9 +55,13 @@ The response body is binary with MIME type `model/gltf-binary`. Counts and item 
 | `POST /messages/<id>/read` | Recipient only. Deletes the message and linked notification, returning `204`. |
 | `DELETE /messages/<id>` | Author or admin. Deletes the message and returns `204`. |
 | `GET /notifications` | Lists the caller’s notifications, newest first. Uses `limit` from 1 to 100 (default 50) and `unread=true\|false` (default false). |
-| `GET /notifications/unread-count` | Returns `{unread_count}`. Optional filters are `tree_id` and `type=new_message\|new_adopter`. |
+| `POST /notifications/nearby` | Send `{"tree_id":546,"lat":48.07718,"lon":11.50850}` using a current location fix. Within 35 m of the caller’s current adopted tree, returns up to 20 unseen alerts for that tree, oldest first. Types are `new_message`, `new_note`, and `new_adopter`. Outside that radius or for any other tree, returns `[]`. |
+| `POST /notifications/nearby/seen` | After displaying alerts, send `{"ids":[12,13],"note_ids":[7]}` with 1 to 20 IDs total. Use `note_ids` for `new_note` alerts. The two ID spaces are independent. Marks matching alerts for the caller and their adopted tree as seen and returns `204`. Safe to retry. |
+| `GET /notifications/unread-count` | Returns `{unread_count}`. Optional filters are `tree_id` and `type=new_message\|new_adopter`. With both `tree_id` and `type=new_message`, also returns `unread_personal_count`, the number of unopened private messages for the caller at that tree. |
 | `PATCH /notifications/<id>/read` | Marks one notification as read and returns it. A notification belonging to someone else returns `404`. |
 | `POST /notifications/read-all` | Marks matching unread notifications as read. Accepts the same filters as `unread-count` and returns `{updated_count}`. |
+
+The app uses nearby delivery in the foreground with live GPS and confirms alerts after the banner renders. A fetch interrupted before the banner appears leaves the alerts pending. A new community note (a `words` gift) alerts the tree’s current adopters other than its author. Its alert includes `gift_id` and omits the note text and author identity. Confirming the banner leaves the note available to open and leaves personal messages in the My tree unread count until the recipient opens them or they are deleted. Nearby delivery uses the reported coordinates for distance checks and does not store the caller’s location.
 
 ## Gifts, notes, and claims
 

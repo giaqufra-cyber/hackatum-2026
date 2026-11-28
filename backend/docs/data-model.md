@@ -2,7 +2,7 @@
 
 [Backend guide](README.md) · [HTTP API](http-api.md) · [Request flows](request-flows.md)
 
-[`db.py`](../db.py) defines eight tables. Integer primary keys identify app records. `trees.tree_code` is a separate, nullable, unique dataset identifier. Use `trees.id` in HTTP routes and `tree_code` for dataset imports.
+[`db.py`](../db.py) defines nine tables. Integer primary keys identify app records. `trees.tree_code` is a separate, nullable, unique dataset identifier. Use `trees.id` in HTTP routes and `tree_code` for dataset imports.
 
 ## Trees, people, and communication
 
@@ -39,6 +39,8 @@ erDiagram
     USERS o|--o{ GIFTS : gives
     GIFTS ||--o{ NOTE_READS : has
     USERS ||--o{ NOTE_READS : reads
+    GIFTS ||--o{ NOTE_NOTIFICATIONS : triggers
+    USERS ||--o{ NOTE_NOTIFICATIONS : receives
     GIFTS ||--o| CLAIMS : has
     USERS o|--o{ CLAIMS : takes
 ```
@@ -47,6 +49,7 @@ erDiagram
 | --- | --- |
 | `gifts` | `id`, required `tree_id → trees.id`, nullable `author_id → users.id`, `tier`, `anonymous`, `note`, `pinned`, `created_at`, plus optional `item`, `shop_id`, `price_cents`, `care`, `report`, and a `has_photo` flag. The API validates the fields for each tier. |
 | `note_reads` | `id`, required `gift_id → gifts.id`, required `user_id → users.id`, and `read_at`. A unique constraint on `(gift_id, user_id)` permits one read receipt per person and note. |
+| `note_notifications` | `id`, required `gift_id → gifts.id`, required `user_id → users.id`, and `is_read`. There is one nearby alert per new community note and eligible adopter. Its delivery status is independent of the note read receipt. |
 | `claims` | `id`, unique required `gift_id → gifts.id`, nullable `user_id → users.id`, unique `code`, `created_at`, `expires_at`, and nullable `redeemed_at`. The unique gift reference keeps each gift claimable once. |
 
 `shop_id` is a string from the app catalog. There is no shop table or shop account model. The backend stores a care photo flag, with no photo bytes or storage path in the gift record.

@@ -13,7 +13,7 @@ import 'package:http/testing.dart';
 
 /// A small fake backend: admin and alice both adopted tree 5; admin wrote
 /// 4 messages there, which alice hasn't read yet.
-http.Client fakeBackend(List<String> log) => MockClient((req) async {
+http.Client fakeBackend(List<String> log, {Future<void>? delayAdminWall}) => MockClient((req) async {
   final who = switch (req.headers['Authorization']) {
     'Bearer t-admin' => 'admin',
     'Bearer t-alice' => 'alice',
@@ -41,6 +41,7 @@ http.Client fakeBackend(List<String> log) => MockClient((req) async {
         200,
       );
     case '/trees/5/messages':
+      if (who == 'admin') await delayAdminWall;
       return http.Response(
         jsonEncode([
           for (var i = 4; i > 0; i--)
@@ -79,7 +80,7 @@ http.Client fakeBackend(List<String> log) => MockClient((req) async {
       );
     case '/notifications/unread-count':
       return http.Response(
-        jsonEncode({'unread_count': who == 'alice' ? 4 : 0}),
+        jsonEncode({'unread_count': who == 'alice' ? 4 : 0, 'unread_personal_count': who == 'alice' ? 4 : 0}),
         200,
       );
   }
@@ -100,6 +101,7 @@ void main() {
       await pumpEventQueue();
       final tree = store.adoptedTreeId!;
       expect(store.newWallCount(tree), 0, reason: 'admin wrote them');
+      expect(store.unreadPersonalMessages(tree), 0);
 
       await auth.signOut();
       await pumpEventQueue();
@@ -114,6 +116,7 @@ void main() {
       );
       expect(store.newWallCount(tree), 4, reason: log.join('\n'));
       expect(store.envelopesFor(tree).personal, 2);
+      expect(store.unreadPersonalMessages(tree), 4);
     },
   );
 
@@ -131,6 +134,8 @@ void main() {
 
     await auth.signOut();
     await pumpEventQueue();
+    expect(store.wallFor(tree), isEmpty);
+    expect(store.unreadPersonalMessages(tree), 0);
     await store.leave(); // alice looks at the tree without the server's count
     await auth.login('alice', 'pw');
     await pumpEventQueue();
@@ -196,4 +201,24 @@ void main() {
       expect(store.giftsFor(tree), isEmpty);
     },
   );
+
+  test('a wall response from the previous account is discarded', () async {
+    final release = Completer<void>();
+    final api = ApiClient(
+      client: fakeBackend([], delayAdminWall: release.future),
+    );
+    final auth = AuthStore(api: api, persist: false);
+    final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
+    connectAuth(auth, store);
+
+    await auth.login('admin', 'pw');
+    await pumpEventQueue();
+    final tree = store.adoptedTreeId!;
+    final delayedWall = store.loadWall(tree);
+    await auth.signOut();
+    release.complete();
+    await delayedWall;
+
+    expect(store.wallFor(tree), isEmpty);
+  });
 }

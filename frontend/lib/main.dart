@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'data/auth.dart';
@@ -11,12 +12,17 @@ import 'theme.dart';
 import 'widgets/bottom_nav.dart';
 import 'widgets/tree_chat.dart';
 import 'widgets/splash.dart';
+import 'widgets/tree_alert_banner.dart';
 
 void main() {
   final auth = AuthStore()..restore();
   // Logged in, the map shows the real trees from the backend (loaded per
   // visible area); as guest it shows the mock trees.
-  final store = RatschStore(remote: DataTreeStore(auth.api));
+  final store = RatschStore(
+    remote: DataTreeStore(auth.api),
+    allowSimulatedAlerts:
+        kDebugMode && const bool.fromEnvironment('SIMULATE_TREE_ALERTS'),
+  );
   connectAuth(auth, store);
   final theme = ThemeController()..restore();
   runApp(
@@ -118,8 +124,10 @@ class AuthGate extends StatelessWidget {
     return switch (AuthScope.of(context).status) {
       AuthStatus.restoring => const SplashView(),
       AuthStatus.signedOut => const LoginScreen(),
-      AuthStatus.guest ||
-      AuthStatus.signedIn => HomeShell(playActivation: playActivation),
+      AuthStatus.guest || AuthStatus.signedIn => HomeShell(
+        key: ValueKey(AuthScope.of(context).user?.id),
+        playActivation: playActivation,
+      ),
     };
   }
 }
@@ -174,23 +182,38 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _index,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          // Animations only run in the tab that is showing
-          TickerMode(
-            enabled: _index == _map,
-            child: MapScreen(
-              selectedId: _selectedId,
-              onSelect: (id) => setState(() => _selectedId = id),
-              onOpenTree: _openTree,
-              playActivation: widget.playActivation,
+          IndexedStack(
+            index: _index,
+            children: [
+              // Animations only run in the tab that is showing
+              TickerMode(
+                enabled: _index == _map,
+                child: MapScreen(
+                  selectedId: _selectedId,
+                  onSelect: (id) => setState(() => _selectedId = id),
+                  onOpenTree: _openTree,
+                  playActivation: widget.playActivation,
+                ),
+              ),
+              TickerMode(
+                enabled: _index == _myTree,
+                child: MyTreeScreen(onFindTree: () => _go(_map)),
+              ),
+            ],
+          ),
+          if (AuthScope.of(context).isSignedIn)
+            Positioned(
+              top: 0,
+              left: 14,
+              right: 14,
+              child: TreeAlertBanner(
+                store: RatschScope.read(context),
+                onOpenTree: () => _go(_myTree),
+              ),
             ),
-          ),
-          TickerMode(
-            enabled: _index == _myTree,
-            child: MyTreeScreen(onFindTree: () => _go(_map)),
-          ),
         ],
       ),
       bottomNavigationBar: RatschBottomNav(currentIndex: _index, onTap: _go),

@@ -15,6 +15,7 @@ import 'store.dart';
 class GpsTracker {
   GpsTracker(this.store) {
     store.requestGps = start;
+    store.refreshGps = refresh;
   }
 
   final RatschStore store;
@@ -22,20 +23,16 @@ class GpsTracker {
   Future<void>? _starting;
 
   Future<void> start() =>
-      _starting ??= _start().whenComplete(() => _starting = null);
+      _starting ??= _start(prompt: true).whenComplete(() => _starting = null);
 
-  Future<void> _start() async {
+  Future<void> refresh() =>
+      _starting ??= _start(prompt: false).whenComplete(() => _starting = null);
+
+  Future<void> _start({required bool prompt}) async {
     try {
       if (_sub != null && store.gpsLive) {
         // Already following: just get where the phone is right now.
-        _onFix(
-          await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.best,
-              timeLimit: Duration(seconds: 10),
-            ),
-          ),
-        );
+        await _currentFix();
         return;
       }
       await stop();
@@ -44,7 +41,7 @@ class GpsTracker {
         return;
       }
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
+      if (prompt && permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||
@@ -57,7 +54,14 @@ class GpsTracker {
       final last = await Geolocator.getLastKnownPosition().catchError(
         (_) => null,
       );
-      if (last != null) _onFix(last);
+      if (last != null) {
+        store.updateGps(
+          last.latitude,
+          last.longitude,
+          accuracyM: last.accuracy,
+          cached: true,
+        );
+      }
 
       _sub =
           Geolocator.getPositionStream(
@@ -72,14 +76,30 @@ class GpsTracker {
               store.setGpsUnavailable('GPS signal lost');
             },
           );
+      await _currentFix();
     } catch (e) {
       debugPrint('GPS unavailable: $e');
       if (!store.gpsLive) store.setGpsUnavailable('GPS unavailable');
     }
   }
 
-  void _onFix(Position p) =>
-      store.updateGps(p.latitude, p.longitude, accuracyM: p.accuracy);
+  Future<void> _currentFix() async {
+    _onFix(
+      await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 10),
+        ),
+      ),
+    );
+  }
+
+  void _onFix(Position p) => store.updateGps(
+    p.latitude,
+    p.longitude,
+    accuracyM: p.accuracy,
+    fixAt: p.timestamp,
+  );
 
   Future<void> stop() async {
     await _sub?.cancel();
