@@ -181,6 +181,11 @@ class ApiClient {
     return json.cast<Map<String, dynamic>>();
   }
 
+  /// `POST /me/claims/reset` — demo helper that lifts your weekly limit.
+  Future<void> resetWeeklyLimit() async {
+    await _send('POST', '/me/claims/reset');
+  }
+
   /// `POST /claims/redeem` → `{status, claim}`; status is one of `ok`,
   /// `unknown`, `wrong_shop`, `already_redeemed`, `expired`.
   Future<Map<String, dynamic>> redeemCode(String code, String shopId) async =>

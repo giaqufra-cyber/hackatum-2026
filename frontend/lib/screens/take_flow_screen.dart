@@ -43,6 +43,15 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
     }
   }
 
+  Future<void> _resetLimit(RatschStore store) async {
+    try {
+      await store.resetWeeklyLimit();
+      if (mounted) showToast(context, 'Weekly limit reset');
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
@@ -88,11 +97,15 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'You already took a gift this week',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: RatschColors.warn,
+                // Demo: long-press unlocks the next gift.
+                GestureDetector(
+                  onLongPress: () => _resetLimit(store),
+                  child: const Text(
+                    'You already took a gift this week',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: RatschColors.warn,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -104,7 +117,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                 // The backend enforces the limit itself.
                 if (!store.usesRemote)
                   TextButton(
-                    onPressed: store.resetWeeklyLimit,
+                    onPressed: () => _resetLimit(store),
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       foregroundColor: RatschColors.warn,

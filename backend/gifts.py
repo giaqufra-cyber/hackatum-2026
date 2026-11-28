@@ -146,6 +146,19 @@ def my_claims():
     return [c.to_dict(current_user()) for c in claims]
 
 
+@bp.post("/me/claims/reset")
+def reset_weekly_limit():
+    """Demo helper: lets you take another gift by moving your recent claims
+    back past the weekly cooldown (codes and redemptions stay as they are)."""
+    cutoff = _now() - CLAIM_COOLDOWN
+    recent = Claim.query.filter(Claim.user_id == current_user().id,
+                                Claim.created_at > cutoff).all()
+    for claim in recent:
+        claim.created_at -= CLAIM_COOLDOWN
+    db.session.commit()
+    return "", 204
+
+
 @bp.post("/claims/redeem")
 def redeem():
     """Shop side: hand out the item for a code. Business outcomes are answered
