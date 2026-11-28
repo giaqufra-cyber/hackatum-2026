@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../data/geo.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -9,18 +10,23 @@ import 'tree_illustration.dart';
 
 /// GPS check: care actions and taking gifts only work within ~15 m.
 ///
-/// Location is simulated (a short walk towards the tree). Replace the timer
-/// with a real location stream (e.g. the `geolocator` package) later.
+/// Uses the phone's real GPS position (distance from [RatschStore.userLocation]
+/// to [treeLocation]) while [RatschStore.gpsLive]. Without a live fix it falls
+/// back to a simulated short walk towards the tree.
 class ProximityGate extends StatefulWidget {
   const ProximityGate({
     super.key,
     required this.treeName,
     required this.onChanged,
+    this.treeLocation,
     this.startDistanceM = 46,
   });
 
   final String treeName;
   final ValueChanged<bool> onChanged;
+
+  /// Where the tree stands; needed for the real GPS distance.
+  final LatLon? treeLocation;
   final double startDistanceM;
 
   @override
@@ -28,33 +34,54 @@ class ProximityGate extends StatefulWidget {
 }
 
 class _ProximityGateState extends State<ProximityGate> {
-  late double _distance = widget.startDistanceM;
+  late double _simDistance = widget.startDistanceM;
   Timer? _walk;
   bool _reported = false;
 
-  bool get _inside => _distance <= RatschStore.proximityM;
+  /// "Demo: I'm under the tree" was pressed.
+  bool _override = false;
+
+  /// Distance in metres: real GPS when live, otherwise the simulated walk.
+  double _distance(RatschStore store) {
+    if (_override) return 8;
+    final tree = widget.treeLocation;
+    if (store.gpsLive && tree != null) {
+      final u = store.userLocation;
+      return haversineM(u.lat, u.lon, tree.lat, tree.lon);
+    }
+    return _simDistance;
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (RatschScope.read(context).simulateGps) {
+      final store = RatschScope.read(context);
+      if (store.simulateGps) {
         _walk = Timer.periodic(const Duration(milliseconds: 600), (t) {
           if (!mounted) return;
-          _set((_distance - 5).clamp(6, 999).toDouble());
-          if (_distance <= 6) t.cancel();
+          // Real GPS took over: stop simulating.
+          if (RatschScope.read(context).gpsLive &&
+              widget.treeLocation != null) {
+            t.cancel();
+            return;
+          }
+          setState(() => _simDistance = (_simDistance - 5).clamp(6, 999));
+          if (_simDistance <= 6) t.cancel();
         });
       }
     });
   }
 
-  void _set(double d) {
-    setState(() => _distance = d);
-    if (_inside != _reported) {
-      _reported = _inside;
-      widget.onChanged(_inside);
-    }
+  /// Tells the parent when "inside" flips (after the frame, as it may
+  /// change during build when a GPS fix arrives).
+  void _report(bool inside) {
+    if (inside == _reported) return;
+    _reported = inside;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged(inside);
+    });
   }
 
   @override
@@ -66,9 +93,17 @@ class _ProximityGateState extends State<ProximityGate> {
   @override
   Widget build(BuildContext context) {
     const radius = RatschStore.proximityM;
-    final color = _inside ? RatschColors.forest : RatschColors.warn;
+    final store = RatschScope.of(context);
+    final distance = _distance(store);
+    final inside = distance <= radius;
+    _report(inside);
+    final live = store.gpsLive && widget.treeLocation != null && !_override;
+    final source = live
+        ? 'GPS${store.gpsAccuracyM == null ? '' : ' ±${store.gpsAccuracyM!.round()} m'}'
+        : 'GPS (demo)';
+    final color = inside ? RatschColors.forest : RatschColors.warn;
     return Panel(
-      color: _inside ? RatschColors.mint : Colors.white,
+      color: inside ? RatschColors.mint : Colors.white,
       child: Row(
         children: [
           SizedBox(
@@ -86,7 +121,7 @@ class _ProximityGateState extends State<ProximityGate> {
                 Align(
                   alignment: Alignment(
                     0.0,
-                    (_distance / widget.startDistanceM).clamp(0.15, 1.0),
+                    (distance / widget.startDistanceM).clamp(0.15, 1.0),
                   ),
                   child: Container(
                     width: 12,
@@ -107,7 +142,7 @@ class _ProximityGateState extends State<ProximityGate> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _inside
+                  inside
                       ? "You're at ${widget.treeName}"
                       : 'Walk closer to ${widget.treeName}',
                   style: TextStyle(
@@ -117,15 +152,15 @@ class _ProximityGateState extends State<ProximityGate> {
                   ),
                 ),
                 Text(
-                  'GPS: ${_distance.round()} m away · needs ≤ ${radius.round()} m',
+                  '$source: ${formatDistance(distance)} away · needs ≤ ${radius.round()} m',
                   style: const TextStyle(
                     fontSize: 11.5,
                     color: RatschColors.muted,
                   ),
                 ),
-                if (!_inside)
+                if (!inside)
                   TextButton(
-                    onPressed: () => _set(8),
+                    onPressed: () => setState(() => _override = true),
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
@@ -136,7 +171,7 @@ class _ProximityGateState extends State<ProximityGate> {
               ],
             ),
           ),
-          Icon(_inside ? Icons.gps_fixed : Icons.gps_not_fixed, color: color),
+          Icon(inside ? Icons.gps_fixed : Icons.gps_not_fixed, color: color),
         ],
       ),
     );

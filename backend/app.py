@@ -1,8 +1,9 @@
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import click
-from flask import Flask, Response, abort, request, send_from_directory
+from flask import Flask, Response, abort, request
 
 import admin
 import auth
@@ -11,8 +12,8 @@ import notifications
 from auth import current_user
 from db import Notification, Tree, User, create_tree, db, trees_within
 from importer import import_csv, link_models
-from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
-from weather_scene import KINDS as WEATHER_KINDS
+from scripts.stylize import (DEFAULT_DETAIL, DETAIL_LEVELS, MODEL_MODES, base_season,
+                             build_stylized_glb, resolve_mode)
 
 
 app = Flask(__name__)
@@ -92,16 +93,18 @@ def get_tree_model(tree_id):
     if detail not in DETAIL_LEVELS:
         abort(400, f"detail must be one of: {', '.join(DETAIL_LEVELS)}")
     ground = request.args.get("ground", "true").lower() not in ("false", "0", "no")
-    weather = request.args.get("weather") or None
-    if weather is not None and weather not in WEATHER_KINDS:
-        abort(400, f"weather must be one of: {', '.join(WEATHER_KINDS)}")
+    requested_mode = request.args.get("mode")
     try:
-        intensity = float(request.args.get("intensity", 0.6))
-    except ValueError:
-        abort(400, "intensity must be a number between 0 and 1")
-    night = request.args.get("night", "false").lower() in ("true", "1", "yes")
-    glb = build_stylized_glb(tree, detail, ground, weather, intensity, night)
-    return Response(glb, mimetype="model/gltf-binary")
+        mode = resolve_mode(requested_mode)
+    except ValueError as exc:
+        abort(400, str(exc))
+    response = Response(build_stylized_glb(tree, detail, ground, mode=mode),
+                        mimetype="model/gltf-binary",
+                        headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode})
+    response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode"]
+    if requested_mode is None:
+        response.cache_control.no_cache = True
+    return response
 
 
 @app.post("/trees")
@@ -176,27 +179,31 @@ def link_models_command():
 
 
 @app.cli.command("export-cute")
-@click.option("--out", "out_dir", type=click.Path(file_okay=False),
+@click.option("--out", "out_dir", type=click.Path(file_okay=False, path_type=Path),
               help="Output folder (default: MODELS_DIR/stylized)")
 @click.option("--detail", type=click.Choice(list(DETAIL_LEVELS)), default=DEFAULT_DETAIL,
-              show_default=True, help="Polygon density (see DETAIL_LEVELS in stylize.py)")
+              show_default=True, help="Polygon density")
 @click.option("--ground/--no-ground", default=True, show_default=True,
-              help="Add the grass tile with flowers")
-def export_cute_command(out_dir, detail, ground):
-    """Write a cute low-poly .glb for every tree to disk."""
-    out_dir = out_dir or os.path.join(app.config["MODELS_DIR"], "stylized")
-    os.makedirs(out_dir, exist_ok=True)
+              help="Add the seasonal ground tile")
+@click.option("--mode", "modes", type=click.Choice(MODEL_MODES), multiple=True,
+              help="Export a selected mode. Repeat to select multiple modes. Default: all modes.")
+def export_cute_command(out_dir, detail, ground, modes):
+    """Write seasonal and festival .glb models to one folder per tree."""
+    out_dir = out_dir or Path(app.config["MODELS_DIR"]) / "stylized"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    modes = tuple(dict.fromkeys(modes or MODEL_MODES))
     count = 0
-    for tree in Tree.query.order_by(Tree.id):
-        name = f"{tree.tree_code or f'tree_{tree.id}'}_cute.glb"
-        with open(os.path.join(out_dir, name), "wb") as f:
-            f.write(build_stylized_glb(tree, detail, ground))
-        count += 1
-    print(f"Wrote {count} cute models ({detail} detail) to {out_dir}")
-
-
-if not os.path.exists("data/stylized"):
-    export_cute_command()
+    for tree in Tree.query.order_by(Tree.id).yield_per(100):
+        stem = tree.tree_code or f"tree_{tree.id}"
+        if Path(stem).name != stem:
+            stem = f"tree_{tree.id}"
+        tree_dir = out_dir / f"{stem}_cute"
+        tree_dir.mkdir(exist_ok=True)
+        for mode in modes:
+            path = tree_dir / f"{mode}.glb"
+            path.write_bytes(build_stylized_glb(tree, detail, ground, mode=mode))
+            count += 1
+    click.echo(f"Wrote {count} tree models ({detail} detail) to {out_dir}")
 
 
 @app.cli.command("make-admin")

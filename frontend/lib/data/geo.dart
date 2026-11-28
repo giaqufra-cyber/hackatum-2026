@@ -40,6 +40,13 @@ const munichNorth = 48.252;
 const munichWest = 11.355;
 const munichEast = 11.728;
 
+/// Greater Munich area covered by the bundled street map (Freising/Dachau …
+/// Starnberg, Fürstenfeldbruck … Ebersberg/Erding).
+const regionSouth = 47.95;
+const regionNorth = 48.42;
+const regionWest = 11.15;
+const regionEast = 12.00;
+
 /// City limits of Munich (OpenStreetMap relation 62428, simplified).
 const munichOutline = <LatLon>[
   LatLon(48.15807, 11.36078),
@@ -534,9 +541,15 @@ class WorldProjection {
   static Offset fromMercator(Offset uv) =>
       Offset((uv.dx - _u0) * circumference, (uv.dy - _v0) * circumference);
 
-  /// The area you can walk around in.
+  /// The city of Munich.
   static final Rect munichBounds = Rect.fromPoints(
     toMeters(munichNorth, munichWest),
     toMeters(munichSouth, munichEast),
+  );
+
+  /// The area you can walk around in (greater Munich).
+  static final Rect regionBounds = Rect.fromPoints(
+    toMeters(regionNorth, regionWest),
+    toMeters(regionSouth, regionEast),
   );
 }

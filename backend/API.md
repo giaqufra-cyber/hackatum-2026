@@ -36,7 +36,7 @@ flask --app app make-admin <username>
 
 `flask --app app import-csv <file.csv>` loads a TreeML dataset CSV. Trees are matched by `treeID`, so re-running it updates existing trees instead of duplicating them. Any `.glb` file in `MODELS_DIR` named `<treeID>.glb` or `<treeID>_<suffix>.glb` (e.g. `..._realistic.glb`) is linked to its tree.
 
-To save the cute models as files (e.g. to bundle them in the app), run `flask --app app export-cute`. It writes `<treeID>_cute.glb` for every tree to `MODELS_DIR/stylized/` (change with `--out <folder>`; choose the density with `--detail low|medium|high`; leave out the grass tile with `--no-ground`). The API doesn't need these files; it generates cute models on request.
+Run `flask --app app export-cute` from `backend/` to export nine GLBs per tree into `MODELS_DIR/stylized/`. Each tree gets a `<treeID>_cute/` folder with a `<mode>.glb` file for every mode listed below. Trees without a dataset ID use `tree_<id>_cute/`. Repeat `--mode` to export selected variants, for example `--mode christmas --mode silvester`. Use `--out <folder>` to set the destination, `--detail low|medium|high` to set polygon density (default `high`), and `--no-ground` to export the tree alone. The API generates models on request, so exporting to disk is optional.
 
 After adding, renaming or deleting `.glb` files, run `flask --app app link-models`. It links new models and unlinks trees whose file is gone, without needing the CSV.
 
@@ -203,44 +203,29 @@ One tree with all fields, including `crown_profile` (about 7 KB).
 
 ### `GET /trees/<id>/model`
 
-Download a 3D model of the tree as a binary glTF file (`.glb`, content type `model/gltf-binary`).
+Download a stylized tree as a binary glTF model (`.glb`, content type `model/gltf-binary`). Every tree can be rendered from its available measurements and species. The `has_model` field tracks whether a source scan is available in the admin panel.
 
-| Param   | Values                              | Description |
-|---------|-------------------------------------|-------------|
-| `style` | `realistic` (default), `cute`       | Which model to return |
-| `detail` | `low`, `medium`, `high`            | Polygon density of `cute` models; default is `DEFAULT_DETAIL` in `stylize.py` (ignored for `realistic`) |
-| `ground` | `true` (default), `false`          | `cute` only: stand the tree on a small grass tile with flowers |
-| `weather` | `clear`, `partly_cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, `thunder` | `cute` only: add an animated low-poly sky in the same style (clouds, sun or moon, rain, snow, fog, lightning). Leave out for just the tree |
-| `intensity` | `0`–`1` (default `0.6`)          | With `weather`: how hard it rains or snows |
-| `night` | `true`, `false` (default)          | With `weather`: a moon and stars instead of the sun on clear nights |
+| Param | Values | Description |
+|-------|--------|-------------|
+| `mode` | `spring`, `summer`, `autumn`, `winter`, `christmas`, `easter`, `oktoberfest`, `halloween`, `silvester` | Override the automatically selected season or select a festival style. |
+| `detail` | `low`, `medium`, `high` (default) | Polygon density. |
+| `ground` | `true` (default), `false` | Include the ground tile, with wildflowers in spring and snow in winter. |
 
-With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s; play it with `<model-viewer autoplay>`). It adds about 10–60 % to the file size.
+Without `mode`, the server uses Munich local time (`Europe/Berlin`) and meteorological seasons. Spring starts March 1, summer June 1, autumn September 1, and winter December 1. Festival styles are selected explicitly. The `X-Tree-Mode` header reports the exact variant and `X-Tree-Season` reports its base season.
 
-- **`realistic`:** the scanned model from `MODELS_DIR`. Only available when `has_model` is `true`. Large (around 20 MB), with two meshes: bark and leaves.
-- **`cute`:** a low-poly toy version generated from the tree's measurements. Available for **every** tree and generated on request. Size and speed depend on `detail`:
+Spring trees use new growth and blossoms on flowering species. Summer trees have fuller foliage. Autumn colours vary by species, and some trees carry fruit or berries. In winter, deciduous trees show forked bare branches and evergreens retain foliage with frost accents. Crown shape, dimensions, and individual variation come from the tree's measurements and its dataset ID. The models are in metres with Y up and the origin at the trunk base.
 
-  | `detail` | Average size (with ground) | Time per tree |
-  |----------|----------------------------|---------------|
-  | `low`    | 49 KB                      | ~5 ms         |
-  | `medium` | 112 KB                     | ~10 ms        |
-  | `high`   | 335 KB                     | ~32 ms        |
+Christmas gives every tree a green canopy above snowy ground, with baubles and wrapped gifts. Easter adds painted eggs to the spring tree and ground. Oktoberfest decorates autumn trees with Bavarian diamond banners and salted pretzels, while Halloween adds pumpkin lanterns. Silvester (New Year's Eve) adds gold and silver star ornaments and sparklers around the winter tree. With `ground=false`, the tree decorations remain visible.
 
-  The grass tile adds about 25–35 KB; `ground=false` leaves it out.
-
-  The presets are defined in `DETAIL_LEVELS` at the top of `backend/stylize.py`. Edit them to fine-tune polygon counts.
-  - Each species has its own look: crown shape (e.g. columnar poplar, heart-shaped linden, broad dome for horse chestnut/beech/plane, airy with visible branches for black locust/ash, vase for elm, umbrella for honey locust, tiered cones for spruce, dense clumps for yew), its own leaf colours, and details such as blossoms (cherry, pear, magnolia), flower candles (horse chestnut), apples, red berries (yew, whitebeam), a white banded birch trunk and a mottled plane-tree trunk. Unknown species get a round default.
-  - The crown's size and lean come from the real measurements; proportions are exaggerated per species to look cute. Styles are defined in `SPECIES_STYLES` in `backend/stylize.py`.
-  - **Ground:** a slightly rugged, low-poly grass disc (about 1.3× the crown radius) with a thin earthy rim and 4–9 small flowers (white, yellow, pink or lilac). Its top is at roughly y = 0 and the rim reaches down to about −0.1× its radius.
-  - Units are metres, Y is up, the origin is the base of the trunk (ground level). Flat-shaded, no textures. Materials: `bark`, `bark_detail`, `leaves_dark`, `leaves_light`, `accent`, and with ground `grass`, `grass_light`, `dirt`, `flower_stem`, `flower_<colour>` (only those a tree uses).
-  - The same tree always produces the same model, but it changes if the tree's measurements are edited.
-
-```
-GET /trees/499/model?style=cute
-GET /trees/499/model?style=cute&detail=low
-GET /trees/499/model?style=cute&ground=false
+```http
+GET /trees/499/model
+GET /trees/499/model?mode=summer&detail=high
+GET /trees/499/model?mode=winter&ground=false
+GET /trees/499/model?mode=oktoberfest
+GET /trees/499/model?mode=silvester
 ```
 
-**Errors:** `400` unknown `style` or `detail` · `401` not logged in · `404` tree not found, or `realistic` requested and the tree has no scanned model
+**Errors:** `400` unknown `mode` or `detail` · `401` not logged in · `404` tree not found
 
 ### Adoption
 

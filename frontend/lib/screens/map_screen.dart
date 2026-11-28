@@ -40,6 +40,7 @@ class _MapScreenState extends State<MapScreen>
     value: widget.playActivation ? 0 : 1,
   );
   bool _centred = false;
+  bool _centredOnGps = false;
 
   @override
   void initState() {
@@ -63,8 +64,10 @@ class _MapScreenState extends State<MapScreen>
     super.dispose();
   }
 
-  void _centreOnMe(RatschStore store) =>
-      _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
+  void _centreOnMe(RatschStore store) {
+    store.resumeGps(); // end a demo walk: follow the real GPS again
+    _map.jumpTo(store.userLocation, metersPerPixel: 0.9);
+  }
 
   void _show(RatschTree t) =>
       _map.jumpTo(LatLon(t.lat, t.lon), metersPerPixel: 0.9);
@@ -94,6 +97,13 @@ class _MapScreenState extends State<MapScreen>
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final nearest = _nearest(store);
+    if (store.gpsLive && !_centredOnGps) {
+      // First real GPS fix: jump to where the phone actually is.
+      _centredOnGps = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => mounted ? _map.jumpTo(store.userLocation) : null,
+      );
+    }
 
     return Stack(
       children: [
@@ -276,7 +286,7 @@ class _TreePreview extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'Walk within ${RatschStore.reachM.round()} m to open it. '
-                        'Demo: long-press the map to walk there.',
+                        'Demo: hold the map for a moment to walk there.',
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: RatschColors.warn,

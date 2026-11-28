@@ -105,7 +105,7 @@ class AuthStore extends ChangeNotifier {
   Future<String?> _readToken() async => storage.readToken();
 
   Future<void> _writeToken(String? token) async {
-    if (persist) storage.writeToken(token);
+    if (persist) await storage.writeToken(token);
   }
 }
 

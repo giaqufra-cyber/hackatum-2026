@@ -19,9 +19,12 @@ class WalkMapController extends ChangeNotifier {
           : WorldProjection.toMeters(center.lat, center.lon),
       _mpp = metersPerPixel;
 
-  /// Street level … whole city.
+  /// Street level … greater Munich area.
   static const minMpp = 0.3;
-  static const maxMpp = 70.0;
+  static const maxMpp = 160.0;
+
+  /// Zoom that fits the city of Munich.
+  static const cityMpp = 70.0;
 
   /// Below this zoom trees are drawn as pins, above it as small dots.
   static const pinMaxMpp = 6.0;
@@ -33,7 +36,7 @@ class WalkMapController extends ChangeNotifier {
   double get metersPerPixel => _mpp;
 
   void _set(Offset center, double mpp) {
-    final b = WorldProjection.munichBounds;
+    final b = WorldProjection.regionBounds;
     _center = Offset(
       center.dx.clamp(b.left, b.right),
       center.dy.clamp(b.top, b.bottom),
@@ -45,7 +48,7 @@ class WalkMapController extends ChangeNotifier {
   void jumpTo(LatLon p, {double? metersPerPixel}) =>
       _set(WorldProjection.toMeters(p.lat, p.lon), metersPerPixel ?? _mpp);
 
-  void showWholeCity() => _set(WorldProjection.munichBounds.center, maxMpp);
+  void showWholeCity() => _set(WorldProjection.munichBounds.center, cityMpp);
 
   /// Zoom by [factor] (>1 = closer) around the screen centre.
   void zoomBy(double factor) => _set(_center, _mpp / factor);
@@ -72,7 +75,8 @@ class _Camera {
 ///
 /// * Drag / pinch / mouse wheel / double-tap to move around (limited to the Munich area).
 /// * Only trees within [RatschStore.reachM] of you can be tapped.
-/// * Demo: long-press the map to walk there (replaced by real GPS later).
+/// * Your position follows the phone GPS; without a live fix (demo), long-press
+///   the map to walk there.
 class WalkMap extends StatefulWidget {
   const WalkMap({
     super.key,
@@ -90,8 +94,11 @@ class WalkMap extends StatefulWidget {
   /// 0…1: share of trees shown, nearest first (map "activation" animation).
   final Animation<double>? reveal;
 
-  /// Long-press to walk somewhere (until real GPS is wired up).
+  /// Demo: hold the map for [demoHoldDuration] to walk there. This also
+  /// overrides a live GPS fix until `RatschStore.resumeGps`.
   final bool demoWalk;
+
+  static const demoHoldDuration = Duration(seconds: 1);
 
   @override
   State<WalkMap> createState() => _WalkMapState();
@@ -225,7 +232,8 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
   }
 
   void _walkHere(Offset screenPos) {
-    final store = RatschScope.read(context);
+    // Demo: the held position wins over GPS until "back to you".
+    final store = RatschScope.read(context)..startDemoPosition();
     final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
     _walkFrom = WorldProjection.toMeters(
       store.userLocation.lat,
@@ -264,17 +272,29 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
             onScaleUpdate: _onScaleUpdate,
             onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
             onDoubleTap: _onDoubleTap,
-            onLongPressStart: widget.demoWalk
-                ? (d) {
-                    if (!_hadMultiTouch) _walkHere(d.localPosition);
-                  }
-                : null,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([
-                _ctl,
-                if (widget.reveal != null) widget.reveal!,
-              ]),
-              builder: (context, _) => _buildMap(context),
+            child: RawGestureDetector(
+              behavior: HitTestBehavior.opaque,
+              gestures: {
+                if (widget.demoWalk)
+                  LongPressGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        LongPressGestureRecognizer
+                      >(
+                        () => LongPressGestureRecognizer(
+                          duration: WalkMap.demoHoldDuration,
+                        ),
+                        (r) => r.onLongPressStart = (d) {
+                          if (!_hadMultiTouch) _walkHere(d.localPosition);
+                        },
+                      ),
+              },
+              child: ListenableBuilder(
+                listenable: Listenable.merge([
+                  _ctl,
+                  if (widget.reveal != null) widget.reveal!,
+                ]),
+                builder: (context, _) => _buildMap(context),
+              ),
             ),
           ),
         );

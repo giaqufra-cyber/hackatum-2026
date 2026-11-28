@@ -87,7 +87,8 @@ class RatschStore extends ChangeNotifier {
   static const startTreeBackendId = 546;
   static const startTreeLocation = LatLon(48.14895078, 11.56919092);
 
-  /// Mock user position: standing at the start tree (backend tree 546).
+  /// User position: the phone GPS while [gpsLive], otherwise a demo position
+  /// next to the start tree (backend tree 546).
   late LatLon userLocation;
 
   /// Tree shown in the Tree tab before the user picks one: backend tree 546
@@ -363,8 +364,75 @@ class RatschStore extends ChangeNotifier {
     return byGenus[latin.split(' ').first] ?? 'Tree';
   }
 
-  /// Moves the user. Real GPS updates (e.g. the `geolocator` package) and the
-  /// demo "walk here" both go through this.
+  /// True while the phone's real GPS position drives [userLocation]
+  /// (see `GpsTracker`). False = demo position (no permission, no signal,
+  /// or the phone is outside the Munich map area).
+  bool gpsLive = false;
+
+  /// Accuracy of the last real GPS fix in metres.
+  double? gpsAccuracyM;
+
+  /// Why real GPS is not used right now (null while [gpsLive]).
+  String? gpsStatus = 'Waiting for GPS…';
+
+  /// A real GPS fix from the phone. Fixes outside the Munich map area are
+  /// ignored so the app keeps working with the demo position there.
+  void updateGps(double lat, double lon, {double? accuracyM}) {
+    final inside =
+        lat >= munichSouth &&
+        lat <= munichNorth &&
+        lon >= munichWest &&
+        lon <= munichEast;
+    if (!inside) {
+      if (gpsLive || gpsStatus != 'Outside Munich – demo position') {
+        gpsLive = false;
+        gpsStatus = 'Outside Munich – demo position';
+        notifyListeners();
+      }
+      return;
+    }
+    _lastGps = LatLon(lat, lon);
+    gpsAccuracyM = accuracyM;
+    if (demoOverride) return; // a demo walk holds the position
+    gpsLive = true;
+    gpsStatus = null;
+    moveUser(LatLon(lat, lon));
+  }
+
+  /// True after a demo long-hold on the map: GPS fixes are ignored until
+  /// [resumeGps] (the "back to you" button).
+  bool demoOverride = false;
+  LatLon? _lastGps;
+
+  /// Take the position over for the demo, even while real GPS is live.
+  void startDemoPosition() {
+    if (demoOverride) return;
+    demoOverride = true;
+    gpsLive = false;
+    gpsStatus = 'Demo position – tap "back to you" for GPS';
+    notifyListeners();
+  }
+
+  /// Hand the position back to the real GPS (if there is a fix).
+  void resumeGps() {
+    if (!demoOverride) return;
+    demoOverride = false;
+    final last = _lastGps;
+    if (last != null) {
+      updateGps(last.lat, last.lon, accuracyM: gpsAccuracyM);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void setGpsUnavailable(String reason) {
+    gpsLive = false;
+    gpsStatus = reason;
+    notifyListeners();
+  }
+
+  /// Moves the user. Real GPS updates ([updateGps]) and the demo
+  /// "walk here" both go through this.
   void moveUser(LatLon p) {
     userLocation = LatLon(
       p.lat.clamp(munichSouth, munichNorth),
