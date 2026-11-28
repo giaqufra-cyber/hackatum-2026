@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1024 0 3072 1024" width="3072" height="1024">
+  <defs>
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="686" x2="0" y2="788">
+      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/>
+    </linearGradient>
+    <mask id="m" maskUnits="userSpaceOnUse" x="-1024" y="0" width="3072" height="1024">
+      <rect x="-1024" y="0" width="3072" height="1024" fill="url(#fade)"/>
+    </mask>
+  </defs>
+  <g mask="url(#m)">
+  <polygon points="-700,790 -700,758 -658,734 -615,758 -615,790" fill="#b4cfdf"/><polygon points="-658,734 -615,758 -615,790 -636,790" fill="#a3c1d4"/><polygon points="-620,790 -620,762 -566,730 -512,762 -512,790" fill="#b4cfdf"/><polygon points="-566,730 -512,762 -512,790 -539,790" fill="#a3c1d4"/><polygon points="-521,790 -521,729 -484,700 -447,729 -447,790" fill="#b4cfdf"/><polygon points="-484,700 -447,729 -447,790 -466,790" fill="#a3c1d4"/><polygon points="-451,790 -451,739 -398,714 -346,739 -346,790" fill="#b4cfdf"/><polygon points="-398,714 -346,739 -346,790 -372,790" fill="#a3c1d4"/><polygon points="-357,790 -357,764 -307,734 -257,764 -257,790" fill="#b4cfdf"/><polygon points="-307,734 -257,764 -257,790 -282,790" fill="#a3c1d4"/><polygon points="-264,790 -264,734 -216,709 -169,734 -169,790" fill="#b4cfdf"/><polygon points="-216,709 -169,734 -169,790 -193,790" fill="#a3c1d4"/><polygon points="-179,790 -179,761 -140,733 -100,761 -100,790" fill="#b4cfdf"/><polygon points="-140,733 -100,761 -100,790 -120,790" fill="#a3c1d4"/><polygon points="-111,790 -111,728 -76,704 -41,728 -41,790" fill="#b4cfdf"/><polygon points="-76,704 -41,728 -41,790 -58,790" fill="#a3c1d4"/><polygon points="-53,790 -53,728 0,702 54,728 54,790" fill="#b4cfdf"/><polygon points="0,702 54,728 54,790 27,790" fill="#a3c1d4"/><polygon points="1024,790 1024,746 1060,717 1095,746 1095,790" fill="#b4cfdf"/><polygon points="1060,717 1095,746 1095,790 1077,790" fill="#a3c1d4"/><polygon points="1086,790 1086,757 1144,724 1202,757 1202,790" fill="#b4cfdf"/><polygon points="1144,724 1202,757 1202,790 1173,790" fill="#a3c1d4"/><polygon points="1190,790 1190,758 1238,725 1287,758 1287,790" fill="#b4cfdf"/><polygon points="1238,725 1287,758 1287,790 1263,790" fill="#a3c1d4"/><polygon points="1275,790 1275,752 1328,728 1381,752 1381,790" fill="#b4cfdf"/><polygon points="1328,728 1381,752 1381,790 1354,790" fill="#a3c1d4"/><polygon points="1367,790 1367,728 1414,706 1460,728 1460,790" fill="#b4cfdf"/><polygon points="1414,706 1460,728 1460,790 1437,790" fill="#a3c1d4"/><polygon points="1458,790 1458,739 1508,713 1559,739 1559,790" fill="#b4cfdf"/><polygon points="1508,713 1559,739 1559,790 1534,790" fill="#a3c1d4"/><polygon points="1549,790 1549,747 1598,719 1646,747 1646,790" fill="#b4cfdf"/><polygon points="1598,719 1646,747 1646,790 1622,790" fill="#a3c1d4"/><polygon points="1638,790 1638,752 1685,722 1732,752 1732,790" fill="#b4cfdf"/><polygon points="1685,722 1732,752 1732,790 1708,790" fill="#a3c1d4"/><polygon points="1723,790 1723,741 1771,714 1819,741 1819,790" fill="#b4cfdf"/><polygon points="1771,714 1819,741 1819,790 1795,790" fill="#a3c1d4"/>
+  <g stroke-linejoin="round">
+    <!-- low roofs along the horizon -->
+    <polygon points="0,790 0,742 38,716 76,742 76,790" fill="#b4cfdf"/>
+    <polygon points="38,716 76,742 76,790 58,790" fill="#a3c1d4"/>
+    <polygon points="60,790 60,750 120,724 160,750 160,790" fill="#adc9db"/>
+    <polygon points="912,790 912,736 948,708 984,736 984,790" fill="#b4cfdf"/>
+    <polygon points="948,708 984,736 984,790 966,790" fill="#a3c1d4"/>
+    <polygon points="972,790 972,748 1024,728 1024,790" fill="#adc9db"/>
+
+    <!-- Olympiaturm -->
+    <polygon points="164,790 168,392 176,392 176,790" fill="#b2cde0"/>
+    <polygon points="176,790 176,392 184,392 188,790" fill="#9dbdd2"/>
+    <polygon points="140,392 150,380 176,377 176,400 150,400" fill="#b2cde0"/>
+    <polygon points="176,377 202,380 212,392 202,400 176,400" fill="#9dbdd2"/>
+    <polygon points="148,377 156,362 176,360 176,377" fill="#bcd5e6"/>
+    <polygon points="176,360 196,362 204,377 176,377" fill="#a6c4d8"/>
+    <polygon points="170,360 172,300 176,300 176,360" fill="#b2cde0"/>
+    <polygon points="176,360 176,300 180,300 182,360" fill="#9dbdd2"/>
+    <polygon points="174,300 175,252 177,252 178,300" fill="#a6c4d8"/>
+
+    <!-- Frauenkirche: nave between and behind the towers -->
+    <polygon points="826,790 826,610 872,566 872,790" fill="#a8c5d8"/>
+    <polygon points="872,566 918,610 918,790 872,790" fill="#97b7cc"/>
+    <!-- left tower -->
+    <polygon points="790,790 792,520 812,520 812,790" fill="#b4cfe1"/>
+    <polygon points="812,790 812,520 832,520 834,790" fill="#9ebdd2"/>
+    <polygon points="794,520 796,494 812,494 812,520" fill="#bcd5e6"/>
+    <polygon points="812,520 812,494 828,494 830,520" fill="#a6c4d8"/>
+    <path d="M794,494 C792,474 800,458 812,446 L812,494 Z" fill="#c2d9e8"/>
+    <path d="M812,446 C824,458 832,474 830,494 L812,494 Z" fill="#a9c6d9"/>
+    <polygon points="809,447 812,418 815,447" fill="#9ebdd2"/>
+    <!-- right tower -->
+    <polygon points="864,790 866,520 886,520 886,790" fill="#b4cfe1"/>
+    <polygon points="886,790 886,520 906,520 908,790" fill="#9ebdd2"/>
+    <polygon points="868,520 870,494 886,494 886,520" fill="#bcd5e6"/>
+    <polygon points="886,520 886,494 902,494 904,520" fill="#a6c4d8"/>
+    <path d="M868,494 C866,474 874,458 886,446 L886,494 Z" fill="#c2d9e8"/>
+    <path d="M886,446 C898,458 906,474 904,494 L886,494 Z" fill="#a9c6d9"/>
+    <polygon points="883,447 886,418 889,447" fill="#9ebdd2"/>
+    <!-- windows -->
+    <g fill="#8fb0c6">
+      <rect x="806" y="540" width="6" height="18" rx="3"/><rect x="880" y="540" width="6" height="18" rx="3"/>
+      <rect x="806" y="590" width="6" height="18" rx="3"/><rect x="880" y="590" width="6" height="18" rx="3"/>
+    </g>
+  </g>
+
+  </g>
+</svg>

@@ -47,6 +47,9 @@ def create_message(tree_id):
 def list_messages(tree_id):
     db.session.get(Tree, tree_id) or abort(404)
     user = current_user()
+    # Only adopters read the messages at a tree
+    if user.adopted_tree_id != tree_id:
+        return []
     # Only the messages you left or that wait for you
     query = (Message.query.options(joinedload(Message.author), joinedload(Message.recipient))
              .filter(Message.tree_id == tree_id, Message.recipient_id.is_not(None))
@@ -68,8 +71,11 @@ def list_messages(tree_id):
 def read_message(message_id):
     """The recipient has read the message: it is deleted."""
     message = db.session.get(Message, message_id) or abort(404)
-    if message.recipient_id != current_user().id:
+    user = current_user()
+    if message.recipient_id != user.id:
         abort(403, "Only the person the message is for can read it")
+    if user.adopted_tree_id != message.tree_id:
+        abort(403, "Only people who adopted this tree can read its messages")
     db.session.delete(message)
     db.session.commit()
     return "", 204

@@ -129,6 +129,22 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(self.client.post(read, headers=self.headers("bob")).status_code, 404)
         self.assertEqual(self.client.get(self.url(), headers=self.headers()).json, [])
 
+    def test_only_adopters_read_messages(self):
+        message_id = self.create().json["id"]
+        # Bob leaves the tree: its messages are hidden from him and he cannot read them.
+        self.assertEqual(self.client.delete(f"/trees/{self.tree_id}/adopt",
+                                            headers=self.headers("bob")).status_code, 204)
+        self.assertEqual(self.client.get(self.url(), headers=self.headers("bob")).json, [])
+        read = f"/messages/{message_id}/read"
+        self.assertEqual(self.client.post(read, headers=self.headers("bob")).status_code, 403)
+        with app.app_context():
+            self.assertIsNotNone(db.session.get(Message, message_id))
+        # Back at the tree, the message is still waiting for him.
+        self.assertEqual(self.client.post(f"/trees/{self.tree_id}/adopt",
+                                          headers=self.headers("bob")).status_code, 201)
+        self.assertEqual(len(self.client.get(self.url(), headers=self.headers("bob")).json), 1)
+        self.assertEqual(self.client.post(read, headers=self.headers("bob")).status_code, 204)
+
     def test_empty_tree_and_invalid_input(self):
         self.assertEqual(self.client.get(self.url(), headers=self.headers()).json, [])
         for content in ("", "   ", "x" * 281, None, 123):

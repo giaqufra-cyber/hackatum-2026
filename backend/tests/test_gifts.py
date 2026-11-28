@@ -19,8 +19,11 @@ class GiftTests(unittest.TestCase):
             for model in (NoteRead, Claim, Gift, Notification, Message, Tree, User):
                 db.session.query(model).delete()
             db.session.commit()
-            users = [User(username=n, password_hash="unused") for n in ("alice", "bob", "carol")]
             tree = Tree(tree_code="gift-tree")
+            # Only adopters take gifts and read notes: dave did not adopt the tree.
+            users = [User(username=n, password_hash="unused", adopted_tree=tree)
+                     for n in ("alice", "bob", "carol")]
+            users.append(User(username="dave", password_hash="unused"))
             db.session.add_all([*users, tree])
             db.session.commit()
             self.tree_id = tree.id
@@ -149,6 +152,17 @@ class GiftTests(unittest.TestCase):
             db.session.delete(db.session.get(Tree, self.tree_id))
             db.session.commit()
             self.assertEqual((Gift.query.count(), Claim.query.count()), (0, 0))
+
+    def test_only_adopters_take_gifts_and_read_notes(self):
+        thing_id = self.give().json["id"]
+        note_id = self.give(tier="words", note="Servus").json["id"]
+        taken = self.claim(thing_id, user="dave")
+        self.assertEqual(taken.status_code, 403)
+        self.assertIn("adopted", taken.get_data(as_text=True))
+        self.assertEqual(self.read(note_id, "dave").status_code, 403)
+        # Nothing was used up: adopters still find both.
+        self.assertEqual(self.claim(thing_id).status_code, 201)
+        self.assertEqual(self.read(note_id, "bob").status_code, 200)
 
     def test_normalize_code(self):
         for raw in ("RB-ABC-DEF", "rb abc def", "abcdef", "RBABCDEF"):

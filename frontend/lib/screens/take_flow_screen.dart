@@ -34,6 +34,9 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
     final String text;
     try {
       text = await store.readNote(g);
+    } on StateError catch (e) {
+      if (mounted) showToast(context, e.message);
+      return;
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message);
       return;
@@ -136,15 +139,42 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
     final cooldown = store.claimCooldownLeft;
     final hanging = store.hangingFor(t.id);
     final notes = store.notesFor(t.id);
+    final adopted = store.canTakeFrom(t.id);
+    final canTake = adopted && _atTree;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Text(
-          'Hanging gifts are for anyone under the tree. No questions asked, '
-          'no proof of need. One per person per week.',
+          'Hanging gifts are for the people who adopted this tree. No '
+          'questions asked, no proof of need. One per person per week.',
           style: TextStyle(fontSize: 13, color: RatschColors.muted),
         ),
         const SizedBox(height: 12),
+        if (!adopted) ...[
+          Panel(
+            color: RatschColors.soft(const Color(0xFFFBEBD3)),
+            borderColor: RatschColors.soft(const Color(0xFFF0D3A6)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Adopt ${t.name} first',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: RatschColors.warn,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Only people who adopted this tree can take its gifts and '
+                  'read its notes. You can still hang a gift for them!',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (cooldown != null) ...[
           Panel(
             color: RatschColors.soft(const Color(0xFFFBEBD3)),
@@ -203,7 +233,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
               gift: g,
               shop: store.shop(g.shopId!),
               selected: _giftId == g.id,
-              enabled: _atTree,
+              enabled: canTake,
               onTap: () => setState(() => _giftId = g.id),
             ),
             const SizedBox(height: 8),
@@ -211,7 +241,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed:
-                _atTree &&
+                canTake &&
                     !_taking &&
                     _giftId != null &&
                     hanging.any((g) => g.id == _giftId)
@@ -219,7 +249,9 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                 : null,
             icon: const Icon(Icons.redeem),
             label: Text(
-              _atTree
+              !adopted
+                  ? 'Adopt this tree first'
+                  : _atTree
                   ? 'Take it & read the note'
                   : 'Get within ${RatschStore.proximityM.round()} m first',
             ),
@@ -241,7 +273,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             _NoteCard(
               gift: g,
               now: store.now,
-              onRead: () => _readNote(store, g),
+              onRead: adopted ? () => _readNote(store, g) : null,
               onTogglePin: g.mine ? () => _togglePin(store, g) : null,
             ),
             const SizedBox(height: 8),
@@ -263,7 +295,9 @@ class _NoteCard extends StatelessWidget {
   });
   final Gift gift;
   final DateTime now;
-  final VoidCallback onRead;
+
+  /// Opens the note. Null: you cannot read it (you did not adopt the tree).
+  final VoidCallback? onRead;
 
   /// Your own note: pin or unpin it. Null hides the button.
   final VoidCallback? onTogglePin;
@@ -341,7 +375,9 @@ class _NoteCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Tap to read. Then it is gone for you.',
+                        onRead == null
+                            ? 'Sealed. Adopt this tree to read it.'
+                            : 'Tap to read. Then it is gone for you.',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,

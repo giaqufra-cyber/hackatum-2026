@@ -191,6 +191,9 @@ class RatschStore extends ChangeNotifier {
   /// backend notes). Unless it is pinned, it is gone from the tree for you
   /// afterwards; others still find it. Throws [ApiException] on failure.
   Future<String> readNote(Gift g) async {
+    if (!canTakeFrom(g.treeId)) {
+      throw StateError('Only people who adopted this tree can read its notes');
+    }
     var text = g.note;
     if (g.backendId != null) {
       final json = await remote!.api.readNote(g.backendId!);
@@ -395,6 +398,10 @@ class RatschStore extends ChangeNotifier {
   /// Only people who adopted a tree can leave messages at it (the backend
   /// enforces the same rule).
   bool canPostOnWall(RatschTree t) => adoptedTreeId == t.id;
+
+  /// Only people who adopted a tree can take its gifts and read its notes
+  /// (the backend enforces the same rule).
+  bool canTakeFrom(String treeId) => adoptedTreeId == treeId;
 
   /// Loads a backend tree's wall (`GET /trees/<id>/messages`). Does nothing
   /// for mock trees. Throws [ApiException] on failure.
@@ -1065,6 +1072,10 @@ class RatschStore extends ChangeNotifier {
     }
     final gift = _gifts.firstWhere((g) => g.id == giftId);
     if (!_hangs(gift)) throw StateError('This gift was already taken');
+    if (!canTakeFrom(gift.treeId)) {
+      throw StateError('Only people who adopted this tree can take its gifts');
+    }
+    if (!gift.isHanging) throw StateError('This gift was already taken');
     final Claim claim;
     if (gift.backendId != null) {
       final Map<String, dynamic> json;
