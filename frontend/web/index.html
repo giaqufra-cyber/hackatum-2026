@@ -18,6 +18,8 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#cfebf7">
   <meta name="description" content="A new Flutter project.">
 
   <!-- iOS meta tags & icons -->
@@ -31,8 +33,30 @@
 
   <title>Unterm Baum</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Full-screen logo while Flutter loads; removed on its first frame. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #cfebf7; }
+    #splash {
+      position: fixed; inset: 0; z-index: 10;
+      background: #cfebf7 url("splash/portrait.jpg") center / cover no-repeat;
+      transition: opacity .4s ease;
+    }
+    @media (min-aspect-ratio: 1/1) {
+      #splash { background-image: url("splash/landscape.jpg"); }
+    }
+    #splash.gone { opacity: 0; pointer-events: none; }
+  </style>
 </head>
 <body>
+  <div id="splash" role="img" aria-label="Unterm Baum"></div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var s = document.getElementById('splash');
+      s.classList.add('gone');
+      setTimeout(function () { s.remove(); }, 500);
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

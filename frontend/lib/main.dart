@@ -9,6 +9,7 @@ import 'screens/map_screen.dart';
 import 'screens/tree_profile_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
+import 'widgets/splash.dart';
 
 void main() {
   final auth = AuthStore()..restore();
@@ -17,7 +18,14 @@ void main() {
   final store = RatschStore(remote: DataTreeStore(auth.api));
   connectAuth(auth, store);
   final theme = ThemeController()..restore();
-  runApp(RatschApp(store: store, auth: auth, theme: theme));
+  runApp(
+    RatschApp(
+      store: store,
+      auth: auth,
+      theme: theme,
+      splashDuration: const Duration(milliseconds: 1500),
+    ),
+  );
   // Use the phone's real GPS position (falls back to the demo position).
   GpsTracker(store).start();
   // While you stand at a tree, check its message wall for new messages.
@@ -50,6 +58,7 @@ class RatschApp extends StatelessWidget {
     AuthStore? auth,
     ThemeController? theme,
     this.playActivation = true,
+    this.splashDuration = Duration.zero,
   }) : auth = auth ?? AuthStore.guest(),
        theme = theme ?? ThemeController();
 
@@ -63,6 +72,9 @@ class RatschApp extends StatelessWidget {
 
   /// Animate the map filling with trees on start (off in tests).
   final bool playActivation;
+
+  /// How long the full-screen logo shows at least on start (zero in tests).
+  final Duration splashDuration;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +91,10 @@ class RatschApp extends StatelessWidget {
               debugShowCheckedModeBanner: false,
               theme: buildRatschTheme(),
               scrollBehavior: const _NoStretchScrollBehavior(),
-              home: AuthGate(playActivation: playActivation),
+              home: StartupSplash(
+                minDuration: splashDuration,
+                child: AuthGate(playActivation: playActivation),
+              ),
             ),
           ),
         ),
@@ -97,9 +112,7 @@ class AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (AuthScope.of(context).status) {
-      AuthStatus.restoring => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
+      AuthStatus.restoring => const SplashView(),
       AuthStatus.signedOut => const LoginScreen(),
       AuthStatus.guest ||
       AuthStatus.signedIn => HomeShell(playActivation: playActivation),

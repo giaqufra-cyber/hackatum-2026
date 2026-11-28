@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- App icon / splash renderer: sky gradient + Munich skyline + the real tree model.
+     Scene is laid out in 1024x1024 design units; ?w=&h= set the canvas in px,
+     ?s= the zoom (px per design unit), ?cx=&cy= the design point at the canvas centre. -->
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"></script>
+<style>
+html,body{margin:0;overflow:hidden}
+#stage{position:relative;overflow:hidden;background:linear-gradient(#a9dbf3 0%,#d6eef8 58%,#fbecd6 100%)}
+#glow,#sky,model-viewer{position:absolute}
+model-viewer{background:transparent;--poster-color:transparent}
+model-viewer::part(default-progress-bar){display:none}
+</style></head><body><div id="stage"><div id="glow"></div><img id="sky" src="skyline_wide.svg">
+<model-viewer id="m" interaction-prompt="none" shadow-intensity="1.2" shadow-softness="0.6"
+  exposure="1.1" tone-mapping="neutral"></model-viewer></div>
+<script>
+const q = new URLSearchParams(location.search), num = (k, d) => +(q.get(k) ?? d);
+const W = num('w', 1024), H = num('h', W), s = num('s', 1), cx = num('cx', 512), cy = num('cy', 512);
+const X = x => W / 2 + (x - cx) * s, Y = y => H / 2 + (y - cy) * s;
+const stage = document.getElementById('stage');
+Object.assign(stage.style, {width: W + 'px', height: H + 'px'});
+const glow = document.getElementById('glow'), gr = 560 * s;  // warm sunlight, upper right
+Object.assign(glow.style, {left: X(740) - gr + 'px', top: Y(185) - gr + 'px', width: 2 * gr + 'px',
+  height: 2 * gr + 'px', borderRadius: '50%',
+  background: 'radial-gradient(circle,rgba(255,240,200,.85) 0,rgba(255,240,200,0) 70%)'});
+const sky = document.getElementById('sky');  // viewBox -1024..2048 x 0..1024
+Object.assign(sky.style, {left: X(-1024) + 'px', top: Y(0) + 'px', width: 3072 * s + 'px', height: 1024 * s + 'px'});
+const m = document.getElementById('m');
+Object.assign(m.style, {left: X(0) + 'px', top: Y(0) + 'px', width: 1024 * s + 'px', height: 1024 * s + 'px'});
+m.src = q.get('src') || 'plain_aesculus_18.glb';
+m.cameraOrbit = q.get('orbit') || '24deg 78deg auto';
+m.fieldOfView = q.get('fov') || '17deg';
+m.addEventListener('load', () => { document.title = 'ready'; });
+</script></body></html>
