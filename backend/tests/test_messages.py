@@ -1,17 +1,12 @@
 """Message API tests using a temporary SQLite database."""
 
-import os
-import tempfile
 import unittest
-from pathlib import Path
 
-# app initializes its database at import time.
-_tmp = tempfile.TemporaryDirectory()
-os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
+from test_support import assert_test_database
 
 from app import app
 from auth import issue_token
-from db import Message, Tree, User, db
+from db import Message, Notification, Tree, User, db
 
 
 class MessageTests(unittest.TestCase):
@@ -19,6 +14,8 @@ class MessageTests(unittest.TestCase):
         app.config["TESTING"] = True
         self.ctx = app.app_context()
         self.ctx.push()
+        assert_test_database(db)
+        db.session.query(Notification).delete()
         db.session.query(Message).delete()
         db.session.query(Tree).delete()
         db.session.query(User).delete()

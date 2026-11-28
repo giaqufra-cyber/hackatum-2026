@@ -13,7 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
 import auth
-from db import MEASUREMENT_FIELDS, Message, Tree, User, db
+from db import MEASUREMENT_FIELDS, Message, Notification, Tree, User, db
 from stylize import DETAIL_LEVELS, DEFAULT_DETAIL, build_stylized_glb
 
 bp = auth.token_exempt(Blueprint("admin", __name__, url_prefix="/admin"))
@@ -74,6 +74,8 @@ def dashboard():
         "Admins": User.query.filter_by(is_admin=True).count(),
         "Trees": Tree.query.count(),
         "Messages": Message.query.count(),
+        "Notifications": Notification.query.count(),
+        "Unread notifications": Notification.query.filter_by(is_read=False).count(),
         "Trees with 3D model": Tree.query.filter(Tree.model_path.isnot(None)).count(),
         "Trees without location": Tree.query.filter(Tree.latitude.is_(None)).count(),
     }
@@ -233,3 +235,21 @@ def delete_message(message_id):
     db.session.commit()
     flash(f"Deleted message #{message_id}", "ok")
     return redirect(url_for("admin.messages"))
+
+
+@bp.get("/notifications")
+def notifications():
+    recipient = request.args.get("recipient", "").strip()
+    event_type = request.args.get("type", "")
+    read = request.args.get("read", "")
+    query = Notification.query.join(Notification.recipient).options(
+        joinedload(Notification.recipient), joinedload(Notification.actor), joinedload(Notification.tree))
+    if recipient:
+        query = query.filter(User.username.ilike(f"%{recipient}%"))
+    if event_type in ("new_message", "new_adopter"):
+        query = query.filter_by(type=event_type)
+    if read in ("true", "false"):
+        query = query.filter_by(is_read=read == "true")
+    rows = query.order_by(Notification.created_at.desc(), Notification.id.desc()).all()
+    return render_template("admin/notifications.html", notifications=rows,
+                           recipient=recipient, event_type=event_type, read=read)
