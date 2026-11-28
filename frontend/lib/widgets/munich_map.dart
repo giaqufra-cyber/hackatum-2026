@@ -6,31 +6,35 @@ import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
+import 'munich_basemap.dart';
 
-/// Maps lat/lon onto a canvas of [size], keeping Munich's aspect ratio.
+/// Fits Munich's bounding box onto a canvas of [size] in Web Mercator, so
+/// it matches the bundled street map.
 class MapProjection {
   MapProjection(this.size) {
-    final widthKm = (munichEast - munichWest) * _kx;
-    final heightKm = (munichNorth - munichSouth) * _ky;
-    _s = math.min(size.width / widthKm, size.height / heightKm);
-    _ox = (size.width - widthKm * _s) / 2;
-    _oy = (size.height - heightKm * _s) / 2;
+    final w = Mercator.u(munichEast) - Mercator.u(munichWest);
+    final h = Mercator.v(munichSouth) - Mercator.v(munichNorth);
+    _s = math.min(size.width / w, size.height / h);
+    final ox = (size.width - w * _s) / 2;
+    final oy = (size.height - h * _s) / 2;
+    origin = Offset(
+      Mercator.u(munichWest) - ox / _s,
+      Mercator.v(munichNorth) - oy / _s,
+    );
   }
-
-  static const _kx = 74.33; // km per degree longitude at 48.15°N
-  static const _ky = 111.2;
 
   final Size size;
   late final double _s;
-  late final double _ox;
-  late final double _oy;
 
-  /// Pixels per kilometre at zoom 1.
-  double get pxPerKm => _s;
+  /// Normalised Mercator (u, v) at the canvas' top-left corner.
+  late final Offset origin;
+
+  /// Pixels per normalised Mercator unit.
+  double get pxPerUnit => _s;
 
   Offset project(double lat, double lon) => Offset(
-    _ox + (lon - munichWest) * _kx * _s,
-    _oy + (munichNorth - lat) * _ky * _s,
+    (Mercator.u(lon) - origin.dx) * _s,
+    (Mercator.v(lat) - origin.dy) * _s,
   );
 }
 
@@ -110,42 +114,14 @@ class MunichMapPainter extends CustomPainter {
     return path;
   }
 
+  /// City limits on top of the street map.
   void _base(Canvas canvas, Size size, MapProjection proj) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = const Color(0xFFEDEBE0),
-    );
-    final city = _poly(munichOutline, proj);
-    canvas.drawPath(city, Paint()..color = RatschColors.mapGround);
     canvas.drawPath(
-      city,
+      _poly(munichOutline, proj),
       Paint()
-        ..color = RatschColors.sandDark
+        ..color = RatschColors.forestDark.withValues(alpha: 0.5)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5 / zoom,
-    );
-    canvas.drawPath(
-      _poly(englischerGarten, proj),
-      Paint()..color = RatschColors.mapPatch,
-    );
-
-    // Mittlerer Ring.
-    final ringC = proj.project(48.1400, 11.5700);
-    final kmPx = proj.pxPerKm;
-    canvas.drawOval(
-      Rect.fromCenter(center: ringC, width: 8.6 * kmPx, height: 7.4 * kmPx),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3 / zoom,
-    );
-    canvas.drawPath(
-      _poly(isar, proj, close: false),
-      Paint()
-        ..color = RatschColors.river
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(2.2, 0.12 * kmPx)
-        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 1.5 / zoom
         ..strokeJoin = StrokeJoin.round,
     );
   }
@@ -364,17 +340,37 @@ class StaticCityMap extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, c) {
         final geo = MapGeometry(store, c.biggest);
-        return CustomPaint(
-          size: c.biggest,
-          painter: MunichMapPainter(
-            store: store,
-            points: geo.points,
-            order: geo.order,
-            zoom: 1.6,
-            reveal: 1,
-            filter: filter,
-            clusters: false,
-          ),
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: MunichBasemapPainter(
+                  worldTopLeft: WorldProjection.fromMercator(
+                    geo.projection.origin,
+                  ),
+                  mpp: WorldProjection.circumference / geo.projection.pxPerUnit,
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: CustomPaint(
+                painter: MunichMapPainter(
+                  store: store,
+                  points: geo.points,
+                  order: geo.order,
+                  zoom: 1.6,
+                  reveal: 1,
+                  filter: filter,
+                  clusters: false,
+                ),
+              ),
+            ),
+            const Positioned(
+              right: 0,
+              bottom: 0,
+              child: MapAttribution(),
+            ),
+          ],
         );
       },
     );

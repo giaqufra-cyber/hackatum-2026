@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/more_menu.dart';
 import '../widgets/munich_map.dart';
+import '../widgets/munich_basemap.dart';
 import '../widgets/walk_map.dart';
 
 enum MapFilter {
@@ -217,6 +218,11 @@ class _MapScreenState extends State<MapScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              const Align(
+                alignment: Alignment.centerRight,
+                child: MapAttribution(),
+              ),
+              const SizedBox(height: 4),
               const _Legend(),
               const SizedBox(height: 8),
               _TreePreview(

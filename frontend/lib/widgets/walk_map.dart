@@ -8,28 +8,8 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import 'munich_map.dart' show TreeFilter;
+import 'munich_basemap.dart';
 import 'tree_illustration.dart' show DashedCirclePainter;
-
-/// Flat metric projection around Munich's centre (good to ~1 m at city scale).
-/// World coordinates are metres: x = east, y = south.
-class WorldProjection {
-  static const lat0 = 48.137;
-  static const lon0 = 11.575;
-  static final double _kx = 111320.0 * math.cos(lat0 * math.pi / 180);
-  static const double _ky = 111200.0;
-
-  static Offset toMeters(double lat, double lon) =>
-      Offset((lon - lon0) * _kx, (lat0 - lat) * _ky);
-
-  static LatLon toLatLon(Offset m) =>
-      LatLon(lat0 - m.dy / _ky, lon0 + m.dx / _kx);
-
-  /// The area you can walk around in.
-  static final Rect munichBounds = Rect.fromPoints(
-    toMeters(munichNorth, munichWest),
-    toMeters(munichSouth, munichEast),
-  );
-}
 
 /// Where the map looks: centre in world metres + metres per screen pixel.
 class WalkMapController extends ChangeNotifier {
@@ -331,6 +311,14 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
       children: [
         Positioned.fill(
           child: CustomPaint(
+            painter: MunichBasemapPainter(
+              worldTopLeft: cam.worldRect.topLeft,
+              mpp: cam.mpp,
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: CustomPaint(
             painter: _GroundPainter(
               camera: cam,
               dots: pins
@@ -594,149 +582,39 @@ class _MapLabel extends StatelessWidget {
   }
 }
 
-/// Ground: city area, procedural paths and meadows, the Isar and parks.
-/// Everything is anchored in world metres, so it stays put while you walk.
+/// Overlay on the map: the city boundary and, zoomed out, tree dots.
 class _GroundPainter extends CustomPainter {
   _GroundPainter({required this.camera, required this.dots});
 
   final _Camera camera;
   final List<(Offset, Color)> dots;
 
-  static const _street = 130.0; // metres between minor paths
-  static const _majorEvery = 4;
-
   @override
   void paint(Canvas canvas, Size size) {
-    final cam = camera;
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFEDEBE0));
-
-    final city = _poly(munichOutline, close: true);
-    canvas.drawPath(city, Paint()..color = RatschColors.mapGround);
-
-    canvas.save();
-    canvas.clipPath(city);
-    final view = cam.worldRect;
-    _meadows(canvas, view);
-    canvas.drawPath(
-      _poly(englischerGarten, close: true),
-      Paint()..color = RatschColors.mapPatch,
-    );
-    _paths(canvas, view);
-    canvas.restore();
-
+    // Munich's city limits.
+    final city = Path();
+    for (var i = 0; i < munichOutline.length; i++) {
+      final s = camera.latLon(munichOutline[i].lat, munichOutline[i].lon);
+      i == 0 ? city.moveTo(s.dx, s.dy) : city.lineTo(s.dx, s.dy);
+    }
+    city.close();
     canvas.drawPath(
       city,
       Paint()
-        ..color = RatschColors.sandDark
+        ..color = RatschColors.forestDark.withValues(alpha: 0.55)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-
-    // The Isar.
-    canvas.drawPath(
-      _poly(isar, close: false),
-      Paint()
-        ..color = RatschColors.river
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(3, 55 / cam.mpp)
-        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2
         ..strokeJoin = StrokeJoin.round,
     );
 
     // Zoomed-out tree dots.
     final p = Paint();
-    final r = (3.2 - cam.mpp / 15).clamp(1.6, 3.2);
+    final ring = Paint()..color = Colors.white;
+    final r = (3.2 - camera.mpp / 15).clamp(1.6, 3.2);
     for (final (o, color) in dots) {
+      canvas.drawCircle(o, r + 0.8, ring);
       p.color = color;
       canvas.drawCircle(o, r, p);
-    }
-  }
-
-  Path _poly(List<LatLon> pts, {required bool close}) {
-    final path = Path();
-    for (var i = 0; i < pts.length; i++) {
-      final s = camera.latLon(pts[i].lat, pts[i].lon);
-      i == 0 ? path.moveTo(s.dx, s.dy) : path.lineTo(s.dx, s.dy);
-    }
-    if (close) path.close();
-    return path;
-  }
-
-  /// Deterministic 0…1 noise per grid cell.
-  static double _rand(int a, int b, int salt) {
-    var h = (a * 73856093) ^ (b * 19349663) ^ (salt * 83492791);
-    h &= 0x7fffffff;
-    h = ((h >> 13) ^ h) * 1274126177;
-    h &= 0x7fffffff;
-    h = (h >> 16) ^ h;
-    return (h & 0xffff) / 0xffff;
-  }
-
-  /// Slightly irregular street-grid corner (world metres).
-  static Offset _corner(int ix, int iy) => Offset(
-    ix * _street + (_rand(ix, iy, 1) - 0.5) * _street * 0.35,
-    iy * _street + (_rand(ix, iy, 2) - 0.5) * _street * 0.35,
-  );
-
-  void _meadows(Canvas canvas, Rect view) {
-    if (camera.mpp > 25) return;
-    const cell = 520.0;
-    final paint = Paint()..color = RatschColors.mapPatch;
-    for (var ix = (view.left / cell).floor(); ix <= (view.right / cell).ceil(); ix++) {
-      for (var iy = (view.top / cell).floor(); iy <= (view.bottom / cell).ceil(); iy++) {
-        if (_rand(ix, iy, 7) > 0.24) continue;
-        final w = 140 + _rand(ix, iy, 8) * 220;
-        final h = 120 + _rand(ix, iy, 9) * 200;
-        final o = Offset(
-          ix * cell + _rand(ix, iy, 10) * (cell - w),
-          iy * cell + _rand(ix, iy, 11) * (cell - h),
-        );
-        final tl = camera.toScreen(o);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(tl.dx, tl.dy, w / camera.mpp, h / camera.mpp),
-            Radius.circular(40 / camera.mpp),
-          ),
-          paint,
-        );
-      }
-    }
-  }
-
-  void _paths(Canvas canvas, Rect view) {
-    if (camera.mpp > 14) return; // city scale: no street detail
-    final mpp = camera.mpp;
-    final onlyMajor = mpp > 3.5;
-    final step = onlyMajor ? _majorEvery : 1;
-    final minor = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = (8 / mpp).clamp(1.5, 10.0);
-    final major = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = (16 / mpp).clamp(2.2, 18.0);
-
-    int lo(double v) => ((v / _street).floor() ~/ step - 1) * step;
-    int hi(double v) => ((v / _street).ceil() ~/ step + 1) * step;
-
-    for (var ix = lo(view.left); ix <= hi(view.right); ix += step) {
-      for (var iy = lo(view.top); iy <= hi(view.bottom); iy += step) {
-        final a = camera.toScreen(_corner(ix, iy));
-        // Horizontal segment to the next corner (some paths end, like parks).
-        final isMajorRow = iy % _majorEvery == 0;
-        if (isMajorRow || (!onlyMajor && _rand(ix, iy, 3) > 0.22)) {
-          final b = camera.toScreen(_corner(ix + step, iy));
-          canvas.drawLine(a, b, isMajorRow ? major : minor);
-        }
-        final isMajorCol = ix % _majorEvery == 0;
-        if (isMajorCol || (!onlyMajor && _rand(ix, iy, 4) > 0.22)) {
-          final b = camera.toScreen(_corner(ix, iy + step));
-          canvas.drawLine(a, b, isMajorCol ? major : minor);
-        }
-      }
     }
   }
 
