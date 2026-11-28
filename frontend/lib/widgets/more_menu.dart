@@ -5,11 +5,13 @@ import '../screens/profile_screen.dart';
 import '../theme.dart';
 
 /// "⋮" overflow menu shown in screen headers. Holds the pages that do not
-/// need a bottom-nav tab (Profile and the City dashboard).
+/// need a bottom-nav tab (Profile and the City dashboard) and the switch
+/// between the light and dark look.
 class MoreMenuButton extends StatelessWidget {
-  const MoreMenuButton({super.key, this.background = Colors.white});
+  const MoreMenuButton({super.key, this.background});
 
-  final Color background;
+  /// Defaults to [RatschColors.card].
+  final Color? background;
 
   static void openCityDashboard(BuildContext context) =>
       Navigator.of(context).push(
@@ -28,7 +30,7 @@ class MoreMenuButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: background,
+      color: background ?? RatschColors.card,
       shape: const CircleBorder(),
       elevation: background == Colors.transparent ? 0 : 1,
       shadowColor: const Color(0x33000000),
@@ -38,8 +40,8 @@ class MoreMenuButton extends StatelessWidget {
         child: PopupMenuButton<VoidCallback>(
           tooltip: 'More',
           padding: EdgeInsets.zero,
-          icon: const Icon(Icons.more_vert, size: 19, color: RatschColors.ink),
-          color: Colors.white,
+          icon: Icon(Icons.more_vert, size: 19, color: RatschColors.ink),
+          color: RatschColors.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -47,7 +49,7 @@ class MoreMenuButton extends StatelessWidget {
           itemBuilder: (context) => [
             PopupMenuItem(
               value: () => ProfileScreen.open(context),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(
                     Icons.person_outline,
@@ -61,7 +63,7 @@ class MoreMenuButton extends StatelessWidget {
             ),
             PopupMenuItem(
               value: () => openCityDashboard(context),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(
                     Icons.insights_outlined,
@@ -70,6 +72,22 @@ class MoreMenuButton extends StatelessWidget {
                   ),
                   SizedBox(width: 10),
                   Text('City dashboard'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: ThemeScope.of(context).toggle,
+              child: Row(
+                children: [
+                  Icon(
+                    RatschColors.dark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    size: 18,
+                    color: RatschColors.forest,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(RatschColors.dark ? 'Light mode' : 'Dark mode'),
                 ],
               ),
             ),

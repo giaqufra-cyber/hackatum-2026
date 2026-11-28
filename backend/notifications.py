@@ -32,9 +32,24 @@ def list_notifications():
     return [row.to_dict() for row in rows]
 
 
+def filtered(query):
+    """Optional ?tree_id=…&type=new_message|new_adopter filters."""
+    tree_id = request.args.get("tree_id")
+    if tree_id is not None:
+        if not tree_id.isdigit():
+            abort(400, "tree_id must be a tree id")
+        query = query.filter_by(tree_id=int(tree_id))
+    kind = request.args.get("type")
+    if kind is not None:
+        if kind not in ("new_message", "new_adopter"):
+            abort(400, "type must be new_message or new_adopter")
+        query = query.filter_by(type=kind)
+    return query
+
+
 @bp.get("/notifications/unread-count")
 def unread_count():
-    return {"unread_count": recipient_query().filter_by(is_read=False).count()}
+    return {"unread_count": filtered(recipient_query()).filter_by(is_read=False).count()}
 
 
 @bp.patch("/notifications/<int:notification_id>/read")
@@ -48,6 +63,6 @@ def mark_read(notification_id):
 
 @bp.post("/notifications/read-all")
 def read_all():
-    count = recipient_query().filter_by(is_read=False).update({Notification.is_read: True})
+    count = filtered(recipient_query()).filter_by(is_read=False).update({Notification.is_read: True})
     db.session.commit()
     return {"updated_count": count}

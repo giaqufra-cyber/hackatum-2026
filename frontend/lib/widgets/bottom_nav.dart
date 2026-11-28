@@ -27,8 +27,8 @@ class RatschBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: RatschColors.card,
         border: Border(top: BorderSide(color: RatschColors.line)),
       ),
       child: SafeArea(
@@ -101,7 +101,7 @@ class _NavButton extends StatelessWidget {
             child: Container(
               width: 4,
               height: 4,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: RatschColors.forest,
                 shape: BoxShape.circle,
               ),

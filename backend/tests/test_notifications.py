@@ -89,6 +89,24 @@ class NotificationTests(unittest.TestCase):
         for method, path in [('get', '/notifications'), ('get', '/notifications/unread-count'), ('patch', f'/notifications/{n}/read'), ('post', '/notifications/read-all')]:
             self.assertEqual(getattr(self.client, method)(path).status_code, 401)
 
+    def test_unread_messages_per_tree(self):
+        # alice adopted tree one (bob joins later, which notifies her too)
+        self.adopt('alice'); self.adopt('bob'); self.message('bob'); self.message('bob')
+        self.join_quietly('charlie', 1); self.message('charlie', 1)
+        count = lambda query: self.client.get('/notifications/unread-count' + query,
+                                              headers=self.headers('alice')).json['unread_count']
+        tree = f'?tree_id={self.trees[0]}&type=new_message'
+        self.assertEqual(count(tree), 2)
+        self.assertEqual(count(f'?tree_id={self.trees[0]}'), 3)  # + bob adopting
+        self.assertEqual(count(f'?tree_id={self.trees[1]}&type=new_message'), 0)
+        read = self.client.post('/notifications/read-all' + tree, headers=self.headers('alice'))
+        self.assertEqual(read.json['updated_count'], 2)
+        self.assertEqual(count(tree), 0)
+        self.assertEqual(count(''), 1)  # the adoption notification is still unread
+        for query in ('?tree_id=abc', '?type=gift'):
+            self.assertEqual(self.client.get('/notifications/unread-count' + query,
+                                             headers=self.headers('alice')).status_code, 400)
+
     def test_cleanup_message_user_and_tree(self):
         self.adopt('alice'); self.adopt('bob'); self.join_quietly('visitor')
         message = self.message('visitor').json

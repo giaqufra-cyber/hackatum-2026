@@ -192,14 +192,20 @@ def is_conifer(tree_type):
 # --- Entry point -------------------------------------------------------------
 
 def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None,
-                       weather=None, intensity=0.6, night=False):
+                       weather=None, intensity=0.6, night=False, time=None, envelopes=0,
+                       gifts=()):
     """Return the .glb bytes of a cute low-poly version of `tree`.
 
     `detail` is a key of DETAIL_LEVELS or a dict with the same keys;
     `ground` adds the ground tile. `mode` selects a season or festival.
     `weather` (a weather_scene.KINDS value) adds an animated low-poly sky:
     clouds, sun or moon, rain, snow, fog, lightning; `intensity` (0..1) sets
-    how hard it rains or snows, `night` shows a moon and stars.
+    how hard it rains or snows; `time` (weather_scene.TIMES) shows a low
+    morning or evening sun, or a moon and stars at night (`night=True` is
+    short for time="night"). `envelopes` (0..3) pins that many envelopes to
+    the trunk, for unread messages.
+    `gifts` (item names like "brezn", oldest first) hang low-poly versions of
+    the gifts waiting on the tree from its crown.
     """
     q = DETAIL_LEVELS[detail] if isinstance(detail, str) else detail
     if season is not None and mode is not None:
@@ -271,10 +277,23 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
     nodes = []
     if weather:
         from weather_scene import COLORS, weather_nodes  # weather_scene imports this module
-        nodes = weather_nodes(d, weather, intensity, night, random.Random(f"weather-{seed}"))
+        time = time or ("night" if night else "day")
+        nodes = weather_nodes(d, weather, intensity, time, random.Random(f"weather-{seed}"))
         for node in nodes:
             node["parts"] = [(tris, _hex_to_linear(COLORS[name]), name, opts)
                              for tris, name, opts in node["parts"]]
+    if envelopes:
+        from envelopes import COLORS as PAPER, envelope_nodes  # envelopes imports this module
+        for node in envelope_nodes(d, envelopes):
+            node["parts"] = [(tris, _hex_to_linear(PAPER[name]), name, opts)
+                             for tris, name, opts in node["parts"]]
+            nodes.append(node)
+    if gifts:
+        from gift_scene import COLORS as GIFT_COLORS, gift_nodes  # gift_scene imports this module
+        for node in gift_nodes(d, list(gifts), clumps, bare):
+            node["parts"] = [(tris, _hex_to_linear(GIFT_COLORS[name]), name, opts)
+                             for tris, name, opts in node["parts"]]
+            nodes.append(node)
     return _to_glb([(tris, _hex_to_linear(colors[name]), name)
                     for name, tris in parts.items() if tris], mode, nodes)
 

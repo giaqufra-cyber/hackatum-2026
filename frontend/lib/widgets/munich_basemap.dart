@@ -106,7 +106,12 @@ class MunichBasemap {
   static const _motorway = 20, _primary = 21, _secondary = 22;
   static const _tertiary = 23, _minor = 24;
 
-  static const land = Color(0xFFF3F0E6);
+  static Color get land =>
+      RatschColors.dark ? const Color(0xFF161E18) : const Color(0xFFF3F0E6);
+
+  /// [light] in the light look, [night] in the dark one.
+  static Color _c(int light, int night) =>
+      Color(RatschColors.dark ? night : light);
 
   /// Paints the map for a view whose top-left corner is [worldTopLeft]
   /// (world metres, see [WorldProjection]) at [mpp] metres per pixel.
@@ -148,25 +153,25 @@ class MunichBasemap {
     }
 
     // Land cover and water.
-    fill(_farmland, const Color(0xFFEDEFD9));
+    fill(_farmland, _c(0xFFEDEFD9, 0xFF1A231C));
     fill(_park, RatschColors.mapPatch);
-    fill(_forest, const Color(0xFFB5D29F));
+    fill(_forest, _c(0xFFB5D29F, 0xFF2A3D2C));
     fill(_water, RatschColors.river);
     if (mpp < 20) line(_stream, RatschColors.river, 3, 1);
     line(_river, RatschColors.river, 12, 1.5);
-    if (mpp < 15) line(_rail, const Color(0xFFB9B4A8), 2, 1);
+    if (mpp < 15) line(_rail, _c(0xFFB9B4A8, 0xFF4A4F48), 2, 1);
 
     // Roads: grey casing when zoomed in, white / cream fill on top.
     final roads = [
-      if (mpp < 8) (_minor, Colors.white, 7.0, 1.0),
-      if (mpp < 25) (_tertiary, Colors.white, 10.0, 1.0),
-      (_secondary, const Color(0xFFFFFBEA), 12.0, 1.2),
-      (_primary, const Color(0xFFFCEBC2), 14.0, 1.5),
-      (_motorway, const Color(0xFFF6D08F), 18.0, 2.0),
+      if (mpp < 8) (_minor, _c(0xFFFFFFFF, 0xFF333B35), 7.0, 1.0),
+      if (mpp < 25) (_tertiary, _c(0xFFFFFFFF, 0xFF333B35), 10.0, 1.0),
+      (_secondary, _c(0xFFFFFBEA, 0xFF3D4438), 12.0, 1.2),
+      (_primary, _c(0xFFFCEBC2, 0xFF55513A), 14.0, 1.5),
+      (_motorway, _c(0xFFF6D08F, 0xFF6B5A35), 18.0, 2.0),
     ];
     if (mpp < 4) {
       for (final (cls, _, w, minPx) in roads) {
-        line(cls, const Color(0xFFD9D3C4), w + 2.5 * mpp, minPx + 1.5);
+        line(cls, _c(0xFFD9D3C4, 0xFF242B26), w + 2.5 * mpp, minPx + 1.5);
       }
     }
     for (final (cls, color, w, minPx) in roads) {
@@ -185,7 +190,8 @@ class _Cell {
 /// Paints [MunichBasemap] for a view given in world metres.
 class MunichBasemapPainter extends CustomPainter {
   MunichBasemapPainter({required this.worldTopLeft, required this.mpp})
-    : super(repaint: MunichBasemap.instance.loaded) {
+    : dark = RatschColors.dark,
+      super(repaint: MunichBasemap.instance.loaded) {
     MunichBasemap.instance.ensureLoaded();
   }
 
@@ -195,13 +201,16 @@ class MunichBasemapPainter extends CustomPainter {
   /// Metres per logical pixel.
   final double mpp;
 
+  /// Painted in the dark look.
+  final bool dark;
+
   @override
   void paint(Canvas canvas, Size size) =>
       MunichBasemap.instance.paint(canvas, size, worldTopLeft, mpp);
 
   @override
   bool shouldRepaint(covariant MunichBasemapPainter old) =>
-      old.worldTopLeft != worldTopLeft || old.mpp != mpp;
+      old.worldTopLeft != worldTopLeft || old.mpp != mpp || old.dark != dark;
 }
 
 /// Required map credit (OpenStreetMap data, ODbL).

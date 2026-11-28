@@ -7,18 +7,38 @@ import 'store.dart';
 
 /// Feeds the phone's real GPS position into [RatschStore].
 ///
-/// Asks for location permission once, then streams fixes into
+/// Asks for location permission, then streams fixes into
 /// [RatschStore.updateGps]. If location is off, denied or unavailable, the
-/// store keeps its demo position (and the demo walk / "I'm under the tree"
-/// shortcuts stay usable).
+/// store keeps its demo position. [RatschStore.requestGps] (the "back to you"
+/// button) calls [start] again: it gets a fresh fix, or retries from scratch
+/// if GPS isn't running (e.g. location was switched on in the meantime).
 class GpsTracker {
-  GpsTracker(this.store);
+  GpsTracker(this.store) {
+    store.requestGps = start;
+  }
 
   final RatschStore store;
   StreamSubscription<Position>? _sub;
+  Future<void>? _starting;
 
-  Future<void> start() async {
+  Future<void> start() =>
+      _starting ??= _start().whenComplete(() => _starting = null);
+
+  Future<void> _start() async {
     try {
+      if (_sub != null && store.gpsLive) {
+        // Already following: just get where the phone is right now.
+        _onFix(
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.best,
+              timeLimit: Duration(seconds: 10),
+            ),
+          ),
+        );
+        return;
+      }
+      await stop();
       if (!await Geolocator.isLocationServiceEnabled()) {
         store.setGpsUnavailable('Location services are off');
         return;
@@ -54,7 +74,7 @@ class GpsTracker {
           );
     } catch (e) {
       debugPrint('GPS unavailable: $e');
-      store.setGpsUnavailable('GPS unavailable');
+      if (!store.gpsLive) store.setGpsUnavailable('GPS unavailable');
     }
   }
 

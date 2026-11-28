@@ -14,6 +14,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///" + str(Path(_tmp.name) / "test
 from app import app
 from auth import issue_token
 from db import Message, Tree, User, db
+from scripts.stylize import MODEL_MODES
 from weather_scene import KINDS
 
 
@@ -60,7 +61,29 @@ class ModelWeatherTests(unittest.TestCase):
         self.assertIn("clouds", names)
         self.assertEqual(sum(n.startswith("rain_") for n in names), 6)
 
+    def test_every_season_with_weather_envelopes_and_gifts(self):
+        # The app's season preview sends a mode along with everything else
+        for mode in MODEL_MODES:
+            res = self.model(f"?detail=low&mode={mode}&weather=snow&envelopes=2&gifts=brezn,beer")
+            self.assertEqual(res.status_code, 200, mode)
+            self.assertEqual(res.headers["X-Tree-Mode"], mode)
+            names = [n["name"] for n in gltf_json(res.data)["nodes"]]
+            self.assertIn("envelopes", names, mode)
+            self.assertEqual(sum(n.startswith("gift_") for n in names), 2, mode)
+
+    def test_times_of_day(self):
+        def sky(query):
+            nodes = gltf_json(self.model(f"?detail=low&weather=clear{query}").data)["nodes"]
+            return {n["name"]: n.get("translation") for n in nodes if n["name"] != "tree"}
+        day, morning, evening = sky(""), sky("&time=morning"), sky("&time=evening")
+        self.assertLess(morning["sun"][1], day["sun"][1])  # low…
+        self.assertLess(morning["sun"][0], 0)  # …in the east (left)
+        self.assertGreater(evening["sun"][0], 0)  # …or the west (right)
+        self.assertIn("night_sky", sky("&time=night"))
+        self.assertEqual(sky("&night=true").keys(), sky("&time=night").keys())
+
     def test_bad_weather_parameters(self):
+        self.assertEqual(self.model("?weather=clear&time=noon").status_code, 400)
         self.assertEqual(self.model("?weather=hail").status_code, 400)
         self.assertEqual(self.model("?weather=rain&intensity=lots").status_code, 400)
 

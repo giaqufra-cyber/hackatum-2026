@@ -28,7 +28,7 @@ class CityDashboardScreen extends StatelessWidget {
             'City dashboard',
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
           ),
-          const Text(
+          Text(
             'Smile KPIs for Munich · last 7 days (partly mock data)',
             style: TextStyle(fontSize: 12, color: RatschColors.muted),
           ),
@@ -84,7 +84,7 @@ class CityDashboardScreen extends StatelessWidget {
           const SizedBox(height: 8),
           _Bars(rows: [for (final e in reports) (e.key.label, e.value)]),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Pitch: reports go straight to the responsible city department.',
             style: TextStyle(fontSize: 11, color: RatschColors.muted),
           ),
@@ -125,7 +125,7 @@ class CityDashboardScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Highlighted: trees that already have a partner shop.',
             style: TextStyle(fontSize: 11, color: RatschColors.muted),
           ),
@@ -167,10 +167,7 @@ class _Kpi extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
                 ),
               ),
             ],
@@ -222,7 +219,7 @@ class _Bars extends StatelessWidget {
                               2.0,
                               c.maxWidth,
                             ),
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: RatschColors.leaf,
                               borderRadius: BorderRadius.horizontal(
                                 right: Radius.circular(4),

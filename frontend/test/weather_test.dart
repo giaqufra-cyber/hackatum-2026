@@ -45,13 +45,23 @@ void main() {
       7,
       weather: w.kind.name,
       intensity: w.intensity,
-      night: !w.isDay,
+      time: w.time.name,
     );
     expect(requests.last.path, '/trees/7/model');
     expect(requests.last.queryParameters, {
       'weather': 'partlyCloudy',
       'intensity': '0.45',
-      'night': 'true',
+      'time': 'night',
     });
   });
+
+  test(
+    'time of day: night from the backend, morning and evening by the hour',
+    () {
+      expect(DayTime.of(isDay: false, hour: 13), DayTime.night);
+      expect(DayTime.of(isDay: true, hour: 8), DayTime.morning);
+      expect(DayTime.of(isDay: true, hour: 13), DayTime.day);
+      expect(DayTime.of(isDay: true, hour: 18), DayTime.evening);
+    },
+  );
 }

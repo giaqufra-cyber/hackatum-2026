@@ -41,7 +41,7 @@ class ProfileScreen extends StatelessWidget {
               label: const Text('Sign out'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: RatschColors.warn,
-                side: const BorderSide(color: RatschColors.line),
+                side: BorderSide(color: RatschColors.line),
                 minimumSize: const Size(0, 48),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
@@ -84,7 +84,7 @@ class ProfileCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: RatschColors.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: RatschColors.line),
       ),
@@ -155,7 +155,7 @@ class ProfileCard extends StatelessWidget {
                     color: RatschColors.mint,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.park_outlined,
                     color: RatschColors.forest,
                     size: 22,
@@ -166,7 +166,7 @@ class ProfileCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'MY TREE',
                         style: TextStyle(
                           fontSize: 11,
@@ -193,7 +193,7 @@ class ProfileCard extends StatelessWidget {
               ],
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             child: Divider(height: 1, color: RatschColors.line),
           ),
@@ -230,7 +230,7 @@ class _UserAvatar extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: RatschColors.leaf,
         shape: BoxShape.circle,
       ),
@@ -285,7 +285,7 @@ class _Stat extends StatelessWidget {
         children: [
           Text(
             '$value',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w800,
               color: RatschColors.forest,
@@ -295,7 +295,7 @@ class _Stat extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: RatschColors.muted),
+            style: TextStyle(fontSize: 12, color: RatschColors.muted),
           ),
         ],
       ),

@@ -1,8 +1,8 @@
 """Low-poly weather around a stylized tree (same faceted, flat-shaded look).
 
-`weather_nodes(d, kind, intensity, night, rng)` returns extra glTF nodes for
+`weather_nodes(d, kind, intensity, time, rng)` returns extra glTF nodes for
 scripts/stylize._to_glb: clouds made of faceted clumps (like the leaf clumps), a spiky
-sun or a moon with stars, falling rain drops or snow flakes, fog rings and
+sun (high at day, low and orange in the morning or evening) or a moon with stars, falling rain drops or snow flakes, fog rings and
 lightning. Moving parts carry keyframes; all of them loop together in one
 animation of LOOP_S seconds (model-viewer plays it with `autoplay`).
 
@@ -16,6 +16,8 @@ from scripts.stylize import _clump, _octahedron
 
 # Same names as GET /weather's `kind` and the app's WeatherKind
 KINDS = ("clear", "partlyCloudy", "cloudy", "fog", "drizzle", "rain", "snow", "thunder")
+# Times of day (the app's DayTime)
+TIMES = ("morning", "day", "evening", "night")
 
 # Every moving part repeats a whole number of times within this loop
 LOOP_S = 48.0
@@ -23,7 +25,7 @@ LOOP_S = 48.0
 COLORS = {
     "cloud_light": "#f7f9fb", "cloud_shade": "#d6dde4",
     "storm_light": "#9aa6b2", "storm_shade": "#76828f",
-    "sun": "#ffd23f", "sun_ray": "#ffad33",
+    "sun": "#ffd23f", "sun_ray": "#ffad33", "sun_low": "#ffb347", "sun_low_ray": "#ff7a45",
     "moon": "#f3f0dc", "star": "#fff4b8",
     "rain": "#5fa8e8", "snow": "#ffffff", "fog": "#e8edf1", "bolt": "#ffe45c",
 }
@@ -44,10 +46,12 @@ SKY = {
 SHEETS = 6
 
 
-def weather_nodes(d, kind, intensity, night, rng):
+def weather_nodes(d, kind, intensity, time, rng):
     """Extra nodes for _to_glb: [{"name", "parts", "translation"?, "animation"?}]."""
     if kind not in SKY:
         raise ValueError(f"weather must be one of: {', '.join(KINDS)}")
+    if time not in TIMES:
+        raise ValueError(f"time must be one of: {', '.join(TIMES)}")
     intensity = min(max(intensity, 0.0), 1.0)
     size = max(1.3 * d["crown_r"], 6 * d["trunk_r"])  # radius of the grass tile
     cloud_y = d["height"] + 0.35 * size
@@ -55,7 +59,7 @@ def weather_nodes(d, kind, intensity, night, rng):
     nodes = []
 
     if kind in ("clear", "partlyCloudy"):
-        nodes.append(_moon(size, cloud_y, rng) if night else _sun(size, cloud_y))
+        nodes.append(_moon(size, cloud_y, rng) if time == "night" else _sun(size, cloud_y, time))
     if n_clouds:
         nodes.append(_clouds(n_clouds, storm, size, cloud_y, rng))
     if kind == "fog":
@@ -95,8 +99,16 @@ def _clouds(count, storm, size, y, rng):
     return {"name": "clouds", "parts": _named(parts), "animation": _spin(1)}
 
 
-def _sun(size, y):
-    center = (-0.85 * size, y + 0.35 * size, -0.45 * size)
+def _sun(size, y, time="day"):
+    """High up at day; in the morning low in the east (left as the camera
+    starts), in the evening low in the west (right), and more orange."""
+    if time == "day":
+        center = (-0.85 * size, y + 0.35 * size, -0.45 * size)
+        body_color, ray_color = "sun", "sun_ray"
+    else:
+        side = -1 if time == "morning" else 1
+        center = (side * 1.05 * size, 0.45 * y, -0.45 * size)
+        body_color, ray_color = "sun_low", "sun_low_ray"
     r = 0.22 * size
     body = _clump((0.0, 0.0, 0.0), (r, r, r), _Fixed(), 1)
     rays = []
@@ -107,7 +119,7 @@ def _sun(size, y):
         direction = (math.sqrt(1 - z * z) * math.cos(a), z, math.sqrt(1 - z * z) * math.sin(a))
         rays += _spike(direction, r * 1.05, r * 1.6, r * 0.22)
     return {"name": "sun", "translation": center, "animation": _spin(2),
-            "parts": [(body, "sun", {"emissive": 0.9}), (rays, "sun_ray", {"emissive": 0.7})]}
+            "parts": [(body, body_color, {"emissive": 0.9}), (rays, ray_color, {"emissive": 0.7})]}
 
 
 def _moon(size, y, rng):

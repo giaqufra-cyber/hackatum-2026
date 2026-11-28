@@ -246,14 +246,14 @@ class _Logo extends StatelessWidget {
         Container(
           width: 72,
           height: 72,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: RatschColors.forest,
             shape: BoxShape.circle,
           ),
           child: const Icon(Icons.park, color: Colors.white, size: 38),
         ),
         const SizedBox(height: 10),
-        const Text(
+        Text(
           'Ratsch-Baum',
           style: TextStyle(
             fontSize: 15,
@@ -277,17 +277,17 @@ class _ErrorBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFBEDE3),
+        color: RatschColors.soft(const Color(0xFFFBEDE3)),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 18, color: RatschColors.warn),
+          Icon(Icons.error_outline, size: 18, color: RatschColors.warn),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: RatschColors.warn, fontSize: 13),
+              style: TextStyle(color: RatschColors.warn, fontSize: 13),
             ),
           ),
         ],

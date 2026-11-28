@@ -160,7 +160,9 @@ class TreeChatQuestion extends StatelessWidget {
                     ),
                     // Same see-through white as the speech bubbles, no tail.
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: _bubbleOpacity),
+                      color: RatschColors.card.withValues(
+                        alpha: _bubbleOpacity,
+                      ),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: RatschColors.forest.withValues(alpha: 0.35),
@@ -171,7 +173,7 @@ class TreeChatQuestion extends StatelessWidget {
                       text,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         height: 1.3,
                         color: RatschColors.ink,
@@ -218,7 +220,7 @@ class TreeChatBubbleToggle extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: TreeChat.showBubbles,
       builder: (context, show, _) => Material(
-        color: Colors.white.withValues(alpha: 0.85),
+        color: RatschColors.card.withValues(alpha: 0.85),
         shape: const CircleBorder(),
         child: IconButton(
           tooltip: show ? 'Hide chat' : 'Show chat',
@@ -306,15 +308,12 @@ class _TreeChatInputState extends State<TreeChatInput>
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.9),
+                  color: RatschColors.card.withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   chat.error!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: RatschColors.warn,
-                  ),
+                  style: TextStyle(fontSize: 12, color: RatschColors.warn),
                 ),
               ),
             ),
@@ -322,7 +321,7 @@ class _TreeChatInputState extends State<TreeChatInput>
             child: Container(
               padding: const EdgeInsets.only(left: 8, right: 2),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: _bubbleOpacity),
+                color: RatschColors.card.withValues(alpha: _bubbleOpacity),
                 borderRadius: BorderRadius.circular(26),
                 border: Border.all(
                   color: RatschColors.forest.withValues(alpha: 0.35),
@@ -396,7 +395,7 @@ class SpeechBubble extends StatelessWidget {
                   child: Text(
                     text!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       height: 1.35,
                       fontWeight: FontWeight.w600,
@@ -444,7 +443,7 @@ class _BubblePainter extends CustomPainter {
     canvas.drawShadow(path, const Color(0x33000000), 4, opacity < 1);
     canvas.drawPath(
       path,
-      Paint()..color = Colors.white.withValues(alpha: opacity),
+      Paint()..color = RatschColors.card.withValues(alpha: opacity),
     );
     canvas.drawPath(
       path,
@@ -502,7 +501,7 @@ class _TypingDotsState extends State<_TypingDots>
                 child: Container(
                   width: 8,
                   height: 8,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: RatschColors.forest,
                     shape: BoxShape.circle,
                   ),

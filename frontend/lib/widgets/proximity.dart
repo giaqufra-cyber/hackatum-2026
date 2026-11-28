@@ -103,7 +103,7 @@ class _ProximityGateState extends State<ProximityGate> {
         : 'GPS (demo)';
     final color = inside ? RatschColors.forest : RatschColors.warn;
     return Panel(
-      color: inside ? RatschColors.mint : Colors.white,
+      color: inside ? RatschColors.mint : RatschColors.card,
       child: Row(
         children: [
           SizedBox(
@@ -117,7 +117,7 @@ class _ProximityGateState extends State<ProximityGate> {
                     painter: DashedCirclePainter(color: color),
                   ),
                 ),
-                const Icon(Icons.park, color: RatschColors.forest, size: 22),
+                Icon(Icons.park, color: RatschColors.forest, size: 22),
                 Align(
                   alignment: Alignment(
                     0.0,
@@ -153,10 +153,7 @@ class _ProximityGateState extends State<ProximityGate> {
                 ),
                 Text(
                   '$source: ${formatDistance(distance)} away · needs ≤ ${radius.round()} m',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
                 ),
                 if (!inside)
                   TextButton(
@@ -208,7 +205,7 @@ class InAppCamera extends StatelessWidget {
               icon: Icons.verified,
               label:
                   'Taken in-app · ${TimeOfDay.now().format(context)} · GPS verified',
-              background: const Color(0xDDFFFFFF),
+              background: RatschColors.card.withValues(alpha: 0.87),
             ),
           ),
           Positioned(
@@ -232,7 +229,7 @@ class InAppCamera extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(56),
         foregroundColor: RatschColors.forest,
-        side: const BorderSide(color: RatschColors.line),
+        side: BorderSide(color: RatschColors.line),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );

@@ -149,6 +149,22 @@ class ApiClient {
       await _send('POST', '/trees/$id/messages', body: {'content': content})
           as Map<String, dynamic>;
 
+  /// Unread messages on tree [id] for you (`GET /notifications/unread-count
+  /// ?tree_id=…&type=new_message`): new messages from others on the tree you
+  /// adopted. Kept by the backend, so it survives app restarts.
+  Future<int> unreadMessageCount(int id) async {
+    final json = await _send(
+      'GET',
+      '/notifications/unread-count?tree_id=$id&type=new_message',
+    ) as Map<String, dynamic>;
+    return json['unread_count'] as int;
+  }
+
+  /// Marks the messages on tree [id] read for you (`POST /notifications/
+  /// read-all?tree_id=…&type=new_message`).
+  Future<void> markMessagesRead(int id) =>
+      _send('POST', '/notifications/read-all?tree_id=$id&type=new_message');
+
   /// `DELETE /messages/<id>` (own messages, or any as admin).
   Future<void> deleteMessage(int id) => _send('DELETE', '/messages/$id');
 
@@ -243,21 +259,63 @@ class ApiClient {
   /// `GET /trees/<id>/model` → the tree's low-poly 3D model as binary glTF
   /// (`.glb`, around 0.5 MB), in the current season's look. With [weather]
   /// (a `kind` from [weather]) it comes with an animated low-poly sky: rain,
-  /// snow, sun or moon, … Needs a token.
+  /// snow, sun or moon, … at [time] (`morning`, `day`, `evening`,
+  /// `night`). [envelopes] (0–3) pins envelopes to the trunk for
+  /// unread messages; [gifts] (item names like `brezn`, oldest first, up to
+  /// 6) hang low-poly versions of the waiting gifts from the crown. [mode]
+  /// (`spring` … `winter`, or a festival like `christmas`) overrides the
+  /// season the backend picks from today's date. Needs a
+  /// token.
   Future<Uint8List> treeModel(
     int id, {
     String? weather,
     double? intensity,
-    bool night = false,
+    String? time,
+    int envelopes = 0,
+    List<String> gifts = const [],
+    String? mode,
+  }) async => (await treeModelIfChanged(
+    id,
+    weather: weather,
+    intensity: intensity,
+    time: time,
+    envelopes: envelopes,
+    gifts: gifts,
+    mode: mode,
+  )).bytes!;
+
+  /// Like [treeModel], for a model you already have: with its [etag], the
+  /// backend answers without the file when nothing changed (`bytes` is then
+  /// null). Returns the model's current ETag to keep for next time.
+  Future<({Uint8List? bytes, String? etag})> treeModelIfChanged(
+    int id, {
+    String? weather,
+    double? intensity,
+    String? time,
+    int envelopes = 0,
+    List<String> gifts = const [],
+    String? mode,
+    String? etag,
   }) async {
-    final query = weather == null
+    final params = {
+      'mode': ?mode,
+      if (weather != null) ...{
+        'weather': weather,
+        'intensity': ?intensity?.toStringAsFixed(2),
+        'time': ?time,
+      },
+      if (envelopes > 0) 'envelopes': '$envelopes',
+      if (gifts.isNotEmpty) 'gifts': gifts.join(','),
+    };
+    final query = params.isEmpty
         ? ''
-        : '?${Uri(queryParameters: {'weather': weather, 'intensity': ?intensity?.toStringAsFixed(2), 'night': '$night'}).query}';
+        : '?${Uri(queryParameters: params).query}';
     final request = http.Request(
       'GET',
       Uri.parse('$baseUrl/trees/$id/model$query'),
     );
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    if (etag != null) request.headers['If-None-Match'] = etag;
     final http.Response response;
     try {
       response = await http.Response.fromStream(
@@ -266,13 +324,14 @@ class ApiClient {
     } catch (_) {
       throw const ApiException('Cannot load the 3D model right now.');
     }
+    if (response.statusCode == 304) return (bytes: null, etag: etag);
     if (response.statusCode != 200) {
       throw ApiException(
         _errorMessage(response),
         statusCode: response.statusCode,
       );
     }
-    return response.bodyBytes;
+    return (bytes: response.bodyBytes, etag: response.headers['etag']);
   }
 
   Future<(String, ApiUser)> _authRequest(

@@ -75,8 +75,8 @@ class _Camera {
 ///
 /// * Drag / pinch / mouse wheel / double-tap to move around (limited to the Munich area).
 /// * Only trees within [RatschStore.reachM] of you can be tapped.
-/// * Your position follows the phone GPS; without a live fix (demo), long-press
-///   the map to walk there.
+/// * Your position follows the phone GPS. For debugging, long-press the map
+///   to teleport there (until `RatschStore.resumeGps`).
 class WalkMap extends StatefulWidget {
   const WalkMap({
     super.key,
@@ -85,6 +85,7 @@ class WalkMap extends StatefulWidget {
     this.filter,
     this.reveal,
     this.demoWalk = true,
+    this.onUserMove,
   });
 
   final WalkMapController controller;
@@ -94,9 +95,12 @@ class WalkMap extends StatefulWidget {
   /// 0…1: share of trees shown, nearest first (map "activation" animation).
   final Animation<double>? reveal;
 
-  /// Demo: hold the map for [demoHoldDuration] to walk there. This also
+  /// Debug: hold the map for [demoHoldDuration] to teleport there. This also
   /// overrides a live GPS fix until `RatschStore.resumeGps`.
   final bool demoWalk;
+
+  /// The user moved or zoomed the map by hand (e.g. to stop following them).
+  final VoidCallback? onUserMove;
 
   static const demoHoldDuration = Duration(seconds: 1);
 
@@ -104,12 +108,7 @@ class WalkMap extends StatefulWidget {
   State<WalkMap> createState() => _WalkMapState();
 }
 
-class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
-  late final AnimationController _walk = AnimationController(vsync: this)
-    ..addListener(_onWalkTick);
-  Offset _walkFrom = Offset.zero;
-  Offset _walkTo = Offset.zero;
-
+class _WalkMapState extends State<WalkMap> {
   // Gesture start state.
   Offset _startCenter = Offset.zero;
   double _startMpp = 1;
@@ -117,12 +116,6 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
   Size _size = Size.zero;
 
   WalkMapController get _ctl => widget.controller;
-
-  @override
-  void dispose() {
-    _walk.dispose();
-    super.dispose();
-  }
 
   // Two-finger pinch, tracked from raw touches so it never loses the gesture
   // arena to long-press / double-tap.
@@ -147,7 +140,7 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
     _pinchStartMpp = _ctl.metersPerPixel;
     _pinchStartFocal = focal;
     _pinchStartSpan = math.max(span, 1);
-    _walk.stop();
+    widget.onUserMove?.call();
   }
 
   void _onPointerDown(PointerDownEvent e) {
@@ -192,6 +185,9 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
     if (_pinching) return; // touch pinch is handled by the raw listener
+    if (d.focalPointDelta != Offset.zero || d.scale != 1) {
+      widget.onUserMove?.call();
+    }
     final mpp = (_startMpp / d.scale).clamp(
       WalkMapController.minMpp,
       WalkMapController.maxMpp,
@@ -205,6 +201,7 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
 
   void _onWheel(PointerSignalEvent e) {
     if (e is! PointerScrollEvent) return;
+    widget.onUserMove?.call();
     final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
     final anchor = cam.toWorld(e.localPosition);
     final mpp = (cam.mpp * math.exp(e.scrollDelta.dy / 400)).clamp(
@@ -221,6 +218,7 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
 
   /// Double-tap zooms in 2x around the tapped point.
   void _onDoubleTap() {
+    widget.onUserMove?.call();
     final pos = _doubleTapPos ?? _size.center(Offset.zero);
     final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
     final anchor = cam.toWorld(pos);
@@ -231,28 +229,13 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
     _ctl._set(anchor - (pos - _size.center(Offset.zero)) * mpp, mpp);
   }
 
-  void _walkHere(Offset screenPos) {
-    // Demo: the held position wins over GPS until "back to you".
-    final store = RatschScope.read(context)..startDemoPosition();
+  /// Debug: puts you right where the map was held. The position wins over
+  /// GPS until "back to you".
+  void _teleport(Offset screenPos) {
     final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
-    _walkFrom = WorldProjection.toMeters(
-      store.userLocation.lat,
-      store.userLocation.lon,
-    );
-    _walkTo = cam.toWorld(screenPos);
-    final dist = (_walkTo - _walkFrom).distance;
-    _walk
-      ..duration = Duration(
-        milliseconds: (300 + dist * 1.2).clamp(300, 2500).round(),
-      )
-      ..forward(from: 0);
-  }
-
-  void _onWalkTick() {
-    final t = Curves.easeInOut.transform(_walk.value);
-    RatschScope.read(
-      context,
-    ).moveUser(WorldProjection.toLatLon(Offset.lerp(_walkFrom, _walkTo, t)!));
+    RatschScope.read(context)
+      ..startDemoPosition()
+      ..moveUser(WorldProjection.toLatLon(cam.toWorld(screenPos)));
   }
 
   @override
@@ -284,7 +267,7 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
                           duration: WalkMap.demoHoldDuration,
                         ),
                         (r) => r.onLongPressStart = (d) {
-                          if (!_hadMultiTouch) _walkHere(d.localPosition);
+                          if (!_hadMultiTouch) _teleport(d.localPosition);
                         },
                       ),
               },
@@ -484,7 +467,7 @@ class _MapPin extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
-                  color: inReach ? RatschColors.forestDark : Colors.white,
+                  color: inReach ? RatschColors.forestDark : RatschColors.card,
                   borderRadius: BorderRadius.circular(9),
                   boxShadow: const [
                     BoxShadow(color: Color(0x22000000), blurRadius: 3),
@@ -507,7 +490,7 @@ class _MapPin extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: inReach ? RatschColors.forest : Colors.white,
+            color: inReach ? RatschColors.forest : RatschColors.card,
             shape: BoxShape.circle,
             border: Border.all(
               color: inReach ? Colors.white : color,
@@ -583,7 +566,7 @@ class _MapLabel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
+        color: RatschColors.card.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(8),
         boxShadow: const [
           BoxShadow(
@@ -602,7 +585,7 @@ class _MapLabel extends StatelessWidget {
           ],
           Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
               color: RatschColors.ink,

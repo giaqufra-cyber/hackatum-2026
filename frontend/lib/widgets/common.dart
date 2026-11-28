@@ -53,17 +53,21 @@ class InfoChip extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
-    this.background = Colors.white,
-    this.foreground = RatschColors.ink,
+    this.background,
+    this.foreground,
   });
 
   final String label;
   final IconData? icon;
-  final Color background;
-  final Color foreground;
+
+  /// Defaults to [RatschColors.card] and [RatschColors.ink].
+  final Color? background;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
+    final background = this.background ?? RatschColors.card;
+    final foreground = this.foreground ?? RatschColors.ink;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -169,7 +173,7 @@ class SectionHeader extends StatelessWidget {
           child: Text(
             title,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
               color: RatschColors.ink,
@@ -184,7 +188,7 @@ class SectionHeader extends StatelessWidget {
               padding: const EdgeInsets.all(4),
               child: Text(
                 action!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: RatschColors.forest,
@@ -197,56 +201,60 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// White card with a thin border.
+/// Card ([RatschColors.card]) with a thin border.
 class Panel extends StatelessWidget {
   const Panel({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(12),
-    this.color = Colors.white,
-    this.borderColor = RatschColors.line,
+    this.color,
+    this.borderColor,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color color;
-  final Color borderColor;
+
+  /// Defaults to [RatschColors.card] and [RatschColors.line].
+  final Color? color;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
+        color: color ?? RatschColors.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: borderColor ?? RatschColors.line),
       ),
       child: child,
     );
   }
 }
 
-/// White circular icon button used on headers and maps.
+/// Round icon button ([RatschColors.card]) used on headers and maps.
 class CircleIconButton extends StatelessWidget {
   const CircleIconButton({
     super.key,
     required this.icon,
     this.onTap,
     this.tooltip,
-    this.color = RatschColors.ink,
-    this.background = Colors.white,
+    this.color,
+    this.background,
   });
 
   final IconData icon;
   final VoidCallback? onTap;
   final String? tooltip;
-  final Color color;
-  final Color background;
+
+  /// Defaults to [RatschColors.ink] on [RatschColors.card].
+  final Color? color;
+  final Color? background;
 
   @override
   Widget build(BuildContext context) {
     final button = Material(
-      color: background,
+      color: background ?? RatschColors.card,
       shape: const CircleBorder(),
       elevation: 1,
       shadowColor: const Color(0x33000000),
@@ -256,7 +264,7 @@ class CircleIconButton extends StatelessWidget {
         child: SizedBox(
           width: 38,
           height: 38,
-          child: Icon(icon, size: 19, color: color),
+          child: Icon(icon, size: 19, color: color ?? RatschColors.ink),
         ),
       ),
     );
@@ -329,13 +337,13 @@ class NoteCard extends StatelessWidget {
                     radius: 0,
                     height: 96,
                   ),
-                  const Positioned(
+                  Positioned(
                     left: 8,
                     bottom: 8,
                     child: InfoChip(
                       icon: Icons.photo_camera,
                       label: 'In-app photo · GPS verified',
-                      background: Color(0xCCFFFFFF),
+                      background: RatschColors.card.withValues(alpha: 0.8),
                     ),
                   ),
                 ],
@@ -363,7 +371,7 @@ class NoteCard extends StatelessWidget {
                           ),
                           Text(
                             '${gift.headline} · ${timeAgo(gift.createdAt, store.now)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: RatschColors.muted,
                             ),
@@ -416,7 +424,7 @@ class _ReviewRow extends StatelessWidget {
                 ? 'Confirmed by ${gift.confirmations} neighbours · +1 bonus ornament'
                 : 'Confirmed by ${gift.confirmations} · bonus at '
                       '${RatschStore.confirmationsForBonus}',
-            style: const TextStyle(fontSize: 11, color: RatschColors.muted),
+            style: TextStyle(fontSize: 11, color: RatschColors.muted),
           ),
         ),
         if (gift.author != 'You' && !gift.reviewedByMe && onReview != null) ...[
@@ -437,7 +445,7 @@ class _ReviewRow extends StatelessWidget {
             child: const Text('Flag'),
           ),
         ] else if (gift.reviewedByMe)
-          const Text(
+          Text(
             'Thanks!',
             style: TextStyle(fontSize: 11, color: RatschColors.forest),
           ),

@@ -187,7 +187,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   List<Widget> _chooseTier(RatschTree t, RatschStore store) => [
     Text(
       'Everything you do is a gift to ${t.name}. Each one hangs an ornament.',
-      style: const TextStyle(fontSize: 13, color: RatschColors.muted),
+      style: TextStyle(fontSize: 13, color: RatschColors.muted),
     ),
     const SizedBox(height: 12),
     for (final tier in GiftTier.values) ...[
@@ -255,7 +255,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
           onCapture: () => setState(() => _photo = true),
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Photos come from the in-app camera only — no gallery uploads. '
           'Neighbours can confirm your photo.',
           style: TextStyle(fontSize: 11, color: RatschColors.muted),
@@ -366,7 +366,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
       hintText: hint,
       helperText: required ? 'Required' : null,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: RatschColors.card,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
     ),
   );
@@ -412,7 +412,11 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
             if (_note.text.trim().isNotEmpty)
               _ReviewLine('Note', '“${_note.text.trim()}”'),
             _ReviewLine('From', _anonymous ? 'Anonymous' : store.me),
-            if (isCare) const _ReviewLine('Proof', 'In-app photo · GPS ≤ 15 m'),
+            if (isCare)
+              _ReviewLine(
+                'Proof',
+                'In-app photo · GPS ≤ ${RatschStore.proximityM.round()} m',
+              ),
             if (_tier == GiftTier.thing) ...[
               _ReviewLine(
                 'Price',
@@ -432,7 +436,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
         borderColor: RatschColors.mint,
         child: Row(
           children: [
-            const Icon(Icons.auto_awesome, color: RatschColors.forest),
+            Icon(Icons.auto_awesome, color: RatschColors.forest),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -493,17 +497,17 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
           GiftTier.words => 'The next visitor will read your note.',
         },
         textAlign: TextAlign.center,
-        style: const TextStyle(color: RatschColors.muted),
+        style: TextStyle(color: RatschColors.muted),
       ),
       if (_litNow) ...[
         const SizedBox(height: 16),
         Panel(
-          color: const Color(0xFFFFF4D6),
+          color: RatschColors.soft(const Color(0xFFFFF4D6)),
           borderColor: RatschColors.gold,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
                   Icon(Icons.celebration, color: RatschColors.amber),
                   SizedBox(width: 8),
@@ -601,7 +605,7 @@ class _TierCard extends StatelessWidget {
     return Opacity(
       opacity: disabled ? 0.55 : 1,
       child: Material(
-        color: Colors.white,
+        color: RatschColors.card,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -658,7 +662,7 @@ class _TierCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, color: RatschColors.muted),
+                Icon(Icons.chevron_right, color: RatschColors.muted),
               ],
             ),
           ),
@@ -685,7 +689,7 @@ class _SelectTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? RatschColors.mint : Colors.white,
+      color: selected ? RatschColors.mint : RatschColors.card,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -720,7 +724,7 @@ class _SelectTile extends StatelessWidget {
                       Text(
                         subtitle!,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: RatschColors.muted,
                         ),
@@ -729,11 +733,7 @@ class _SelectTile extends StatelessWidget {
                 ),
               ),
               if (selected)
-                const Icon(
-                  Icons.check_circle,
-                  size: 18,
-                  color: RatschColors.forest,
-                ),
+                Icon(Icons.check_circle, size: 18, color: RatschColors.forest),
             ],
           ),
         ),
@@ -759,7 +759,7 @@ class _ItemTile extends StatelessWidget {
     return Opacity(
       opacity: available ? 1 : 0.35,
       child: Material(
-        color: selected ? RatschColors.mint : Colors.white,
+        color: selected ? RatschColors.mint : RatschColors.card,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -786,10 +786,7 @@ class _ItemTile extends StatelessWidget {
                 ),
                 Text(
                   item.priceLabel,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -816,7 +813,7 @@ class _ReviewLine extends StatelessWidget {
             width: 86,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 12.5, color: RatschColors.muted),
             ),
           ),
           Expanded(

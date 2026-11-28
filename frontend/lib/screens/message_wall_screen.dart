@@ -119,7 +119,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
         (p.authorId == user.id || user.isAdmin);
 
     return ColoredBox(
-      color: const Color(0xFFEFF3E6),
+      color: RatschColors.soft(const Color(0xFFEFF3E6)),
       child: Column(
         children: [
           _WallHeader(
@@ -173,7 +173,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                           Text(
                             _loadError!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: RatschColors.muted),
+                            style: TextStyle(color: RatschColors.muted),
                           ),
                           TextButton(
                             onPressed: _load,
@@ -183,7 +183,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       ),
                     )
                   else if (posts.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
@@ -207,7 +207,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.6),
+                      color: RatschColors.card.withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: RatschColors.line),
                     ),
@@ -215,10 +215,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       'The stories stay rooted. Only people who adopted '
                       '${t.name} can write on its wall.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: RatschColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 11, color: RatschColors.muted),
                     ),
                   ),
                 ],
@@ -246,7 +243,7 @@ class _WallHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: RatschColors.forest,
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
       ),
@@ -350,8 +347,8 @@ class _SeedQuestion extends StatelessWidget {
           Container(
             width: 32,
             height: 32,
-            decoration: const BoxDecoration(
-              color: Color(0xFFFBE3D6),
+            decoration: BoxDecoration(
+              color: RatschColors.soft(const Color(0xFFFBE3D6)),
               shape: BoxShape.circle,
             ),
             child: const Icon(
@@ -371,10 +368,7 @@ class _SeedQuestion extends StatelessWidget {
                 ),
                 Text(
                   'What would you tell $treeName after a long day?',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: RatschColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -445,13 +439,13 @@ class _Composer extends StatelessWidget {
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
                     hintText: 'Write on the wall…',
-                    hintStyle: const TextStyle(
+                    hintStyle: TextStyle(
                       fontSize: 13,
                       color: RatschColors.muted,
                     ),
                     isDense: true,
                     filled: true,
-                    fillColor: const Color(0xFFF6F7F2),
+                    fillColor: RatschColors.soft(const Color(0xFFF6F7F2)),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
@@ -538,7 +532,7 @@ class _LockedComposer extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.lock_outline, size: 20, color: RatschColors.forest),
+          Icon(Icons.lock_outline, size: 20, color: RatschColors.forest),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -577,7 +571,7 @@ class _PostCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: pinned ? RatschColors.forest : Colors.white,
+        color: pinned ? RatschColors.forest : RatschColors.card,
         borderRadius: BorderRadius.circular(14),
         border: pinned ? null : Border.all(color: RatschColors.line),
       ),
@@ -610,7 +604,7 @@ class _PostCard extends StatelessWidget {
                 ),
               ),
               if (pinned)
-                const Icon(Icons.push_pin, size: 16, color: RatschColors.gold),
+                Icon(Icons.push_pin, size: 16, color: RatschColors.gold),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,
