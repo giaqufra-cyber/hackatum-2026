@@ -7,7 +7,7 @@ from test_support import assert_test_database
 
 from app import app
 from auth import issue_token
-from db import Claim, Gift, Message, Notification, Tree, User, db
+from db import Claim, Gift, Message, NoteRead, Notification, Tree, User, db
 from gifts import normalize_code
 
 
@@ -16,7 +16,7 @@ class GiftTests(unittest.TestCase):
         app.config["TESTING"] = True
         with app.app_context():
             assert_test_database(db)
-            for model in (Claim, Gift, Notification, Message, Tree, User):
+            for model in (NoteRead, Claim, Gift, Notification, Message, Tree, User):
                 db.session.query(model).delete()
             db.session.commit()
             users = [User(username=n, password_hash="unused") for n in ("alice", "bob", "carol")]
@@ -133,6 +133,69 @@ class GiftTests(unittest.TestCase):
             self.assertEqual(normalize_code(raw), "RB-ABC-DEF")
         self.assertIsNone(normalize_code("abc"))
 
+    def notes(self, user="bob"):
+        listed = self.client.get(f"/trees/{self.tree_id}/gifts", headers=self.headers(user)).json
+        return [g for g in listed if g["tier"] == "words"]
+
+    def read(self, note_id, user):
+        return self.client.post(f"/gifts/{note_id}/read", headers=self.headers(user))
+
+    def test_each_person_reads_a_note_once(self):
+        note_id = self.give(tier="words", note="Servus").json["id"]
+        # Sealed for everyone, its author too, until they read it.
+        for user in ("alice", "bob", "carol"):
+            self.assertIsNone(self.notes(user)[0]["note"])
+            self.assertFalse(self.notes(user)[0]["read"])
+        # Bob reads it: gone from the tree for bob only.
+        read = self.read(note_id, "bob")
+        self.assertEqual(read.status_code, 200)
+        self.assertEqual(read.json["note"], "Servus")
+        self.assertTrue(read.json["read"])
+        self.assertEqual(self.notes("bob"), [])
+        self.assertEqual(len(self.notes("carol")), 1)
+        self.assertEqual(len(self.notes("alice")), 1)
+        self.assertEqual(self.read(note_id, "bob").status_code, 404)
+        # Carol and its author read it too, each for themselves.
+        self.assertEqual(self.read(note_id, "carol").status_code, 200)
+        self.assertEqual(self.notes("carol"), [])
+        self.assertEqual(len(self.notes("alice")), 1)
+        self.assertEqual(self.read(note_id, "alice").status_code, 200)
+        self.assertEqual(self.notes("alice"), [])
+        # It still counts as a gift its author gave.
+        self.assertEqual(self.client.get("/me/stats", headers=self.headers()).json["gifts_given"], 1)
+        # Only notes can be read this way.
+        thing_id = self.give().json["id"]
+        self.assertEqual(self.read(thing_id, "bob").status_code, 404)
+
+    def test_pinned_notes_stay(self):
+        self.assertEqual(self.give(pinned=True).status_code, 400)  # not a note
+        self.assertEqual(self.give(tier="words", note="Hi", pinned="yes").status_code, 400)
+        note_id = self.give(tier="words", note="Stays", pinned=True).json["id"]
+        # Everyone can read a pinned note, as often as they like.
+        self.assertEqual(self.notes()[0]["note"], "Stays")
+        for user in ("bob", "bob", "carol"):
+            self.assertEqual(self.read(note_id, user).status_code, 200)
+        self.assertEqual(len(self.notes("bob")), 1)
+        # Only the author pins and unpins. Unpinned, it is gone for those who
+        # read it, but still there for those who didn't.
+        pin = f"/gifts/{note_id}/pin"
+        self.assertEqual(self.client.put(pin, json={"pinned": False}, headers=self.headers("bob")).status_code, 403)
+        self.assertEqual(self.client.put(pin, json={}, headers=self.headers()).status_code, 400)
+        self.assertFalse(self.client.put(pin, json={"pinned": False}, headers=self.headers()).json["pinned"])
+        self.assertEqual(self.notes("bob"), [])
+        self.assertEqual(self.notes("carol"), [])
+        self.assertEqual(len(self.notes("alice")), 1)
+        self.assertIsNone(self.notes("alice")[0]["note"])
+
+    def test_deleting_a_user_removes_their_reads(self):
+        note_id = self.give(tier="words", note="Hi").json["id"]
+        self.read(note_id, "bob")
+        with app.app_context():
+            db.session.delete(User.query.filter_by(username="bob").one())
+            db.session.commit()
+            self.assertEqual(NoteRead.query.count(), 0)
+            self.assertIsNotNone(db.session.get(Gift, note_id))
+
     def test_my_stats(self):
         empty = self.client.get("/me/stats", headers=self.headers()).json
         self.assertEqual(empty, {"gifts_given": 0, "care_actions": 0, "wall_posts": 0})
@@ -144,10 +207,12 @@ class GiftTests(unittest.TestCase):
         self.give(user="bob")
         with app.app_context():
             alice = User.query.filter_by(username="alice").one()
-            alice.adopted_tree_id = self.tree_id
+            bob = User.query.filter_by(username="bob").one()
+            alice.adopted_tree_id = bob.adopted_tree_id = self.tree_id
             db.session.commit()
-        self.client.post(f"/trees/{self.tree_id}/messages", json={"content": "Servus"},
-                         headers=self.headers())
+            bob_id = bob.id
+        self.client.post(f"/trees/{self.tree_id}/messages",
+                         json={"content": "Servus", "recipient_id": bob_id}, headers=self.headers())
 
         stats = self.client.get("/me/stats", headers=self.headers()).json
         self.assertEqual(stats, {"gifts_given": 4, "care_actions": 1, "wall_posts": 1})

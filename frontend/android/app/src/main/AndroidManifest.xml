@@ -8,7 +8,7 @@
          emulator) and for model_viewer_plus, which serves models to its
          WebView from http://127.0.0.1. -->
     <application
-        android:label="frontend"
+        android:label="Unterm Baum"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

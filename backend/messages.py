@@ -1,6 +1,11 @@
-"""Authenticated messages attached to trees."""
+"""Messages that hang at a tree for one of its adopters.
+
+An adopter leaves a message at their tree for a fellow adopter. Only the two
+of them can see it. Once the recipient has read it, it is deleted.
+"""
 
 from flask import Blueprint, abort, request
+from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 
 from auth import current_user
@@ -19,13 +24,19 @@ def create_message(tree_id):
     author = current_user()
     if author.adopted_tree_id != tree.id:
         abort(403, "Only people who adopted this tree can leave a message")
-    message = Message(tree=tree, author=author, content=content.strip())
+    recipient_id = data.get("recipient_id")
+    if not isinstance(recipient_id, int) or isinstance(recipient_id, bool):
+        abort(400, "recipient_id must be the user id of someone who adopted this tree")
+    if recipient_id == author.id:
+        abort(400, "You cannot leave a message for yourself")
+    recipient = db.session.get(User, recipient_id)
+    if recipient is None or recipient.adopted_tree_id != tree.id:
+        abort(400, "Messages can only go to people who adopted this tree")
+    message = Message(tree=tree, author=author, recipient=recipient, content=content.strip())
     db.session.add(message)
     db.session.flush()
-    recipients = User.query.filter(User.adopted_tree_id == tree.id, User.id != message.author_id).all()
-    db.session.add_all([Notification(user_id=user.id, actor_id=message.author_id,
-                                     tree_id=tree.id, message_id=message.id, type="new_message")
-                        for user in recipients])
+    db.session.add(Notification(user_id=recipient.id, actor_id=author.id, tree_id=tree.id,
+                                message_id=message.id, type="new_message"))
     db.session.commit()
     return message.to_dict(), 201
 
@@ -33,9 +44,13 @@ def create_message(tree_id):
 @bp.get("/trees/<int:tree_id>/messages")
 def list_messages(tree_id):
     db.session.get(Tree, tree_id) or abort(404)
-    query = Message.query.options(joinedload(Message.author)).filter_by(tree_id=tree_id)
+    user = current_user()
+    # Only the messages you left or that wait for you
+    query = (Message.query.options(joinedload(Message.author), joinedload(Message.recipient))
+             .filter(Message.tree_id == tree_id, Message.recipient_id.is_not(None))
+             .filter(or_(Message.author_id == user.id, Message.recipient_id == user.id)))
     # ?after_id=<id>: only messages newer than the newest one the client has
-    # (cheap polling for "are there new messages on this wall?").
+    # (cheap polling for "are there new messages at this tree?").
     raw_after = request.args.get("after_id")
     if raw_after is not None:
         try:
@@ -45,6 +60,17 @@ def list_messages(tree_id):
         query = query.filter(Message.id > after_id)
     messages = query.order_by(Message.created_at.desc(), Message.id.desc()).all()
     return [message.to_dict() for message in messages]
+
+
+@bp.post("/messages/<int:message_id>/read")
+def read_message(message_id):
+    """The recipient has read the message: it is deleted."""
+    message = db.session.get(Message, message_id) or abort(404)
+    if message.recipient_id != current_user().id:
+        abort(403, "Only the person the message is for can read it")
+    db.session.delete(message)
+    db.session.commit()
+    return "", 204
 
 
 @bp.delete("/messages/<int:message_id>")

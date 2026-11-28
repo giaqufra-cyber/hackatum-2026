@@ -44,7 +44,6 @@ class RatschStore extends ChangeNotifier {
   final Map<String, List<WallPost>> _wall = {};
   final _rnd = math.Random();
   int _giftSeq = 0;
-  int _postSeq = 0;
 
   /// Mock neighbours used to fill tree communities.
   static const _neighbours = [
@@ -180,6 +179,32 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the note [g] and returns its text (`POST /gifts/<id>/read` for
+  /// backend notes). Unless it is pinned, it is gone from the tree for you
+  /// afterwards; others still find it. Throws [ApiException] on failure.
+  Future<String> readNote(Gift g) async {
+    var text = g.note;
+    if (g.backendId != null) {
+      final json = await remote!.api.readNote(g.backendId!);
+      text = json['note'] as String? ?? '';
+    }
+    if (!g.noteOpen) _gifts.removeWhere((o) => o.id == g.id);
+    notifyListeners();
+    return text;
+  }
+
+  /// Pins or unpins your note [g] (`PUT /gifts/<id>/pin`). Pinned notes stay
+  /// on the tree after they were read. Throws [ApiException] on failure.
+  Future<void> pinNote(Gift g, bool pinned) async {
+    if (g.backendId != null) {
+      final json = await remote!.api.pinNote(g.backendId!, pinned);
+      g.pinned = json['pinned'] as bool? ?? pinned;
+    } else {
+      g.pinned = pinned;
+    }
+    notifyListeners();
+  }
+
   /// Thing gifts must point at a shop of this app's catalogue.
   bool _knownShop(Gift g) =>
       g.tier != GiftTier.thing || _shopById.containsKey(g.shopId);
@@ -310,6 +335,7 @@ class RatschStore extends ChangeNotifier {
                 me,
                 since: m.since,
                 profilePicturePath: m.profilePicturePath,
+                userId: m.userId,
               )
             : m,
     ];
@@ -333,6 +359,7 @@ class RatschStore extends ChangeNotifier {
             a.username,
             since: a.adoptedAt,
             profilePicturePath: a.profilePicturePath,
+            userId: a.id,
           ),
       ];
       t.communitySize = adopters.length;
@@ -344,19 +371,18 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wall posts, pinned first, then newest first. For backend trees this is
-  /// what the last [loadWall] returned (empty until then).
-  List<WallPost> wallFor(String treeId) => [...?_wall[treeId]]
-    ..sort((a, b) {
-      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
-      return b.createdAt.compareTo(a.createdAt);
-    });
+  /// Messages hanging at [treeId] that you left or that wait for you,
+  /// newest first. This is what the last [loadWall] returned (empty until
+  /// then).
+  List<WallPost> wallFor(String treeId) =>
+      [...?_wall[treeId]]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-  /// Whether [t]'s wall lives on the backend (`/trees/<id>/messages`).
+  /// Whether [t] has a message wall: only backend trees (messages go from
+  /// one adopter to another, so they need logged-in users).
   bool hasRemoteWall(RatschTree t) => usesRemote && t.backendId != null;
 
-  /// Only people who adopted a tree can write on its wall (the backend
-  /// enforces the same rule); everyone can read it.
+  /// Only people who adopted a tree can leave messages at it (the backend
+  /// enforces the same rule).
   bool canPostOnWall(RatschTree t) => adoptedTreeId == t.id;
 
   /// Loads a backend tree's wall (`GET /trees/<id>/messages`). Does nothing
@@ -373,7 +399,7 @@ class RatschStore extends ChangeNotifier {
   /// Backend walls fetched completely at least once.
   final Set<String> _wallLoaded = {};
 
-  /// Newest backend message id per tree that you have seen on its wall.
+  /// Newest message id per tree that you have seen on its wall.
   final Map<String, int> _wallSeenId = {};
 
   /// Unread messages on your adopted tree, as the backend counts them (its
@@ -413,7 +439,7 @@ class RatschStore extends ChangeNotifier {
   int _newestWallId(String treeId) {
     var newest = 0;
     for (final p in _wall[treeId] ?? const <WallPost>[]) {
-      if ((p.backendId ?? 0) > newest) newest = p.backendId!;
+      if (p.backendId > newest) newest = p.backendId;
     }
     return newest;
   }
@@ -426,7 +452,7 @@ class RatschStore extends ChangeNotifier {
     if (unread != null) return unread; // your adopted tree
     final seen = _wallSeenId[treeId] ?? 0;
     return (_wall[treeId] ?? const <WallPost>[])
-        .where((p) => (p.backendId ?? 0) > seen)
+        .where((p) => p.backendId > seen)
         .length;
   }
 
@@ -455,6 +481,14 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// You (its recipient) have read [p] (`POST /messages/<id>/read`): it is
+  /// gone. Throws [ApiException] on failure.
+  Future<void> readWallPost(WallPost p) async {
+    await remote!.api.readMessage(p.backendId);
+    _wall[p.treeId]?.removeWhere((q) => q.backendId == p.backendId);
+    notifyListeners();
+  }
+
   /// Checks a backend tree's wall for new messages: the whole wall the first
   /// time, afterwards only messages newer than the newest one we have
   /// (`GET /trees/<id>/messages?after_id=…`). Returns how many arrived.
@@ -465,7 +499,7 @@ class RatschStore extends ChangeNotifier {
     if (!_wallLoaded.contains(treeId)) {
       final before = _newestWallId(treeId);
       await loadWall(treeId);
-      return _wall[treeId]!.where((p) => (p.backendId ?? 0) > before).length;
+      return _wall[treeId]!.where((p) => p.backendId > before).length;
     }
     final json = await remote!.api.treeMessages(
       t.backendId!,
@@ -784,10 +818,8 @@ class RatschStore extends ChangeNotifier {
       return UserStats(
         giftsGiven: gifts.length,
         careActions: gifts.where((g) => g.isCare).length,
-        wallPosts: _wall.values
-            .expand((posts) => posts)
-            .where((p) => p.author == me)
-            .length,
+        // Guests have no wall: messages need a login.
+        wallPosts: 0,
       );
     }
     if (_remoteStats == null) _loadStats();
@@ -928,6 +960,7 @@ class RatschStore extends ChangeNotifier {
     CareAction? care,
     ReportType? report,
     bool hasPhoto = false,
+    bool pinned = false,
   }) async {
     final t = tree(treeId);
     if (tier == GiftTier.thing && !t.hasPartner) {
@@ -938,6 +971,7 @@ class RatschStore extends ChangeNotifier {
         'tier': tier.name,
         'note': note.trim(),
         'anonymous': anonymous,
+        if (tier == GiftTier.words) 'pinned': pinned,
         if (tier == GiftTier.thing) ...{'item': item?.name, 'shop_id': shopId},
         if (tier == GiftTier.time) ...{
           'care': care?.name,
@@ -965,6 +999,8 @@ class RatschStore extends ChangeNotifier {
       care: care,
       report: report,
       hasPhoto: hasPhoto,
+      mine: true,
+      pinned: tier == GiftTier.words && pinned,
     );
     _gifts.add(gift);
     if (care == CareAction.water) t.thirsty = false;
@@ -1128,56 +1164,46 @@ class RatschStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Leaves a message on [treeId]'s wall. Backend trees:
-  /// `POST /trees/<id>/messages` (no anonymous posts there). Throws [StateError]
-  /// if you haven't adopted the tree, [ApiException] if the backend refuses.
+  /// Leaves a message at [treeId] for [recipientId], another adopter of the
+  /// tree (`POST /trees/<id>/messages`); it is gone once they read it.
+  /// Throws [StateError] if you haven't adopted the tree or it has no wall,
+  /// [ApiException] if the backend refuses.
   Future<WallPost> postToWall(
     String treeId,
     String text, {
-    bool anonymous = false,
+    required int recipientId,
   }) async {
     final t = tree(treeId);
     if (!canPostOnWall(t)) {
-      throw StateError('Adopt ${t.name} to write on its wall');
+      throw StateError('Adopt ${t.name} to leave messages at it');
     }
-    if (hasRemoteWall(t)) {
-      final json = await remote!.api.postTreeMessage(t.backendId!, text.trim());
-      final post = WallPost.fromJson(treeId, json);
-      final allSeen = newWallCount(treeId) == 0;
-      final list = _wall.putIfAbsent(treeId, () => []);
-      // A poll may have fetched it already.
-      list.removeWhere((p) => p.backendId == post.backendId);
-      list.add(post);
-      // Your own post is not "new" for you.
-      if (allSeen) _wallSeenId[treeId] = _newestWallId(treeId);
-      _refreshStats();
-      notifyListeners();
-      return post;
+    if (!hasRemoteWall(t)) {
+      throw StateError('Log in to leave messages at ${t.name}');
     }
-    final post = WallPost(
-      id: 'w${++_postSeq}',
-      treeId: treeId,
-      author: anonymous ? 'Anonymous' : me,
-      text: text.trim(),
-      createdAt: now,
+    final json = await remote!.api.postTreeMessage(
+      t.backendId!,
+      text.trim(),
+      recipientId: recipientId,
     );
-    _wall.putIfAbsent(treeId, () => []).add(post);
+    final post = WallPost.fromJson(treeId, json);
+    final allSeen = newWallCount(treeId) == 0;
+    final list = _wall.putIfAbsent(treeId, () => []);
+    // A poll may have fetched it already.
+    list.removeWhere((p) => p.backendId == post.backendId);
+    list.add(post);
+    // Your own message is not "new" for you.
+    if (allSeen) _wallSeenId[treeId] = _newestWallId(treeId);
+    _refreshStats();
     notifyListeners();
     return post;
   }
 
-  /// Deletes a backend message (`DELETE /messages/<id>`): your own, or any
-  /// as admin. Throws [ApiException] on failure.
+  /// Deletes a message you left (`DELETE /messages/<id>`; admins may delete
+  /// any). Throws [ApiException] on failure.
   Future<void> deleteWallPost(WallPost p) async {
-    if (p.backendId != null) await remote!.api.deleteMessage(p.backendId!);
+    await remote!.api.deleteMessage(p.backendId);
     _wall[p.treeId]?.remove(p);
-    if (p.backendId != null) _refreshStats();
-    notifyListeners();
-  }
-
-  void toggleLike(WallPost p) {
-    p.likedByMe = !p.likedByMe;
-    p.likes += p.likedByMe ? 1 : -1;
+    _refreshStats();
     notifyListeners();
   }
 
@@ -1773,67 +1799,6 @@ class RatschStore extends ChangeNotifier {
       'Resi',
       'Dear bakery around the corner: Korbinian needs you!',
       const Duration(days: 3),
-    );
-
-    void post(
-      RatschTree t,
-      String author,
-      String text,
-      Duration ago, {
-      int likes = 0,
-      bool pinned = false,
-    }) => _wall
-        .putIfAbsent(t.id, () => [])
-        .add(
-          WallPost(
-            id: 'w${++_postSeq}',
-            treeId: t.id,
-            author: author,
-            text: text,
-            createdAt: t0.subtract(ago),
-            likes: likes,
-            pinned: pinned,
-          ),
-        );
-
-    post(
-      stina,
-      'Sepp',
-      'Welcome to ${stina.name}! Picnics yes, carving no. Take your trash, '
-          'leave a story.',
-      const Duration(days: 40),
-      likes: 22,
-      pinned: true,
-    );
-    post(
-      stina,
-      'Jonas',
-      'Whoever left the sourdough tip in the tin — it worked! Danke!',
-      const Duration(minutes: 12),
-      likes: 18,
-    );
-    post(
-      stina,
-      'Marta',
-      'Sunday sketch meetup under ${stina.name} was magic. 6 strangers, 1 tree, '
-          'endless tea. Next one on the 14th?',
-      const Duration(hours: 3),
-      likes: 31,
-    );
-    post(
-      stina,
-      'Lena',
-      'Sat here during the storm last week. A stranger shared their umbrella '
-          'and we talked for an hour. This tree saw it all.',
-      const Duration(days: 1, hours: 2),
-      likes: 24,
-    );
-    post(
-      mia,
-      'Yuki',
-      'Bring your own instrument on Friday — we have two spare guitars.',
-      const Duration(hours: 20),
-      likes: 9,
     );
 
     _gatherings[stina.id] = [

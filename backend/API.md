@@ -399,36 +399,42 @@ What the tree remembers from the last 14 days, newest first (at most 50). Only f
 **Errors:** `401` not logged in · `403` you didn't adopt this tree · `404` tree not found
 
 
-All message endpoints require `Authorization: Bearer <token>`. Anyone logged in can read a tree's messages, but only users who adopted the tree can write on it (all of its adopters can). URLs use the internal integer tree `id`, not `tree_code`. Deleting a user or tree deletes its messages. The messages table is created automatically on server startup without resetting existing data.
+All message endpoints require `Authorization: Bearer <token>`. A message hangs at a tree for **one** person: an adopter leaves it for another adopter of the same tree, and only the two of them ever see it (admins only in the admin panel). Once the recipient has read it, it is deleted. URLs use the internal integer tree `id`, not `tree_code`. Deleting a user deletes the messages they wrote and those left for them; deleting a tree deletes its messages. A missing `recipient_id` column is added to existing databases on startup. Messages from the old public wall (no recipient) are kept but no longer shown.
 
-A message contains `id`, `tree_id`, `author_id`, `author_username`, `content` (1–280 characters after trimming), and `created_at` (UTC ISO 8601). The server determines the author from the token.
+A message contains `id`, `tree_id`, `author_id`, `author_username`, `author_profile_picture_path`, `recipient_id`, `recipient_username`, `content` (1–280 characters after trimming) and `created_at` (UTC ISO 8601). The server determines the author from the token.
 
 ### `POST /trees/<id>/messages`
 
-Request: `{"content": "I hope something wonderful happens to you today."}`
+Request: `{"content": "Thanks for watering!", "recipient_id": 2}`. `recipient_id` is required and must be another adopter of this tree (ids from `GET /trees/<id>/adopters`). Only the recipient gets a `new_message` notification.
 
 Response `201`:
 
 ```json
-{"id": 1, "tree_id": 499, "author_id": 1, "author_username": "alice", "content": "I hope something wonderful happens to you today.", "created_at": "2026-11-28T09:00:00Z"}
+{"id": 1, "tree_id": 499, "author_id": 1, "author_username": "alice", "recipient_id": 2, "recipient_username": "bob", "content": "Thanks for watering!", "created_at": "2026-11-28T09:00:00Z"}
 ```
 
-Errors: `400` invalid content or JSON · `401` missing or invalid token · `403` you have not adopted this tree · `404` tree not found.
+Errors: `400` invalid content or JSON, or `recipient_id` missing / yourself / not an adopter of this tree · `401` missing or invalid token · `403` you have not adopted this tree · `404` tree not found.
 
 ### `GET /trees/<id>/messages`
 
-Returns `200` and an array of messages in the same shape, newest first, or `[]` if none exist. Optional query parameter `after_id=<message id>` returns only messages with a larger id (the app polls this while you stand at a tree to check for new messages). Errors: `400` `after_id` is not an integer · `401` missing or invalid token · `404` tree not found.
+The messages at this tree that you left or that are for you, newest first, or `[]`. Optional query parameter `after_id=<message id>` returns only messages with a larger id (the app polls this while you stand at a tree to check for new messages). Errors: `400` `after_id` is not an integer · `401` missing or invalid token · `404` tree not found.
+
+### `POST /messages/<id>/read`
+
+The recipient has read the message: it is deleted (with its notification). Returns `204`. Errors: `401` · `403` you are not the recipient · `404` message not found.
 
 ### `DELETE /messages/<id>`
 
 Authors and admins may delete a message. Returns `204` with an empty body. Errors: `401` missing or invalid token · `403` not the author or an admin · `404` message not found.
 
 ```sh
-# Set TOKEN to a valid login token and TREE_ID to an existing integer tree ID.
+# Set TOKEN to a valid login token, TREE_ID to an existing integer tree ID and
+# BOB_ID to the user id of another adopter of that tree.
 curl -X POST "localhost:5001/trees/$TREE_ID/messages" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"content":"Have a lovely day!"}'
+  -d "{\"content\":\"Have a lovely day!\",\"recipient_id\":$BOB_ID}"
 curl -H "Authorization: Bearer $TOKEN" "localhost:5001/trees/$TREE_ID/messages"
+curl -X POST -H "Authorization: Bearer $BOB_TOKEN" "localhost:5001/messages/$MESSAGE_ID/read"
 curl -X DELETE -H "Authorization: Bearer $TOKEN" "localhost:5001/messages/$MESSAGE_ID"
 ```
 
@@ -442,7 +448,9 @@ Everything given to a tree is a gift. `words` is a note, `time` is a care action
 |---|---|---|
 | `id`, `tree_id` | int | |
 | `tier` | string | `words`, `time` or `thing` |
-| `note` | string \| null | Max. 200 characters. A `thing`'s note is sealed: `null` for everyone except its giver and whoever took it |
+| `note` | string \| null | Max. 200 characters. Sealed (`null`): a `thing`'s note for everyone except its giver and whoever took it; a `words` note for everyone (its author too) until it is pinned or they read it (see below) |
+| `pinned` | bool | `words` only: a pinned note stays on the tree for everyone after they read it |
+| `read` | bool | `words` only: you read it (only pinned notes are still listed for you then) |
 | `author_username` | string \| null | `null` if `anonymous` |
 | `anonymous`, `mine` | bool | `mine`: you gave it |
 | `item`, `shop_id`, `price_cents` | | `thing` only. Items: `brezn` (150), `coffee` (280), `water` (150), `beer` (350) |
@@ -457,16 +465,24 @@ Everything given to a tree is a gift. `words` is a note, `time` is a care action
 
 ```json
 {"tier": "thing", "note": "Für dich!", "item": "brezn", "shop_id": "s1", "anonymous": false}
-{"tier": "words", "note": "Servus, neighbour"}
+{"tier": "words", "note": "Servus, neighbour", "pinned": false}
 {"tier": "time", "care": "water", "has_photo": true}
 {"tier": "time", "report": "fullBin"}
 ```
 
-Response `201`: the gift. Errors: `400` invalid input (`words` and `thing` need a note, a care action needs `has_photo: true`, a time gift needs exactly one of `care`/`report`) · `404` tree not found.
+Response `201`: the gift. Errors: `400` invalid input (`pinned` on anything but a `words` note, `words` and `thing` need a note, a care action needs `has_photo: true`, a time gift needs exactly one of `care`/`report`) · `404` tree not found.
 
 ### `GET /trees/<id>/gifts`
 
-All gifts of a tree, newest first. Hanging things are the `thing` gifts with `claim: null`.
+All gifts of a tree, newest first. Hanging things are the `thing` gifts with `claim: null`. Notes (`words`) you already read are no longer listed for you, unless they are pinned; others still see them until they read them too.
+
+### `POST /gifts/<id>/read`
+
+Opens a note (`words` gift) and returns it with its text. Each person reads a note once: afterwards it is gone from the tree **for them** (no longer listed for them), unless it is pinned. Everyone else, its author included, still finds it until they read it themselves. The note itself is never deleted and still counts for its author's stats. Errors: `404` no such note, or you already read it.
+
+### `PUT /gifts/<id>/pin`
+
+Body `{"pinned": true}` or `{"pinned": false}`. The note's author (or an admin) pins or unpins it; returns the note. Once unpinned, it is gone for everyone who already read it. Errors: `400` missing or invalid `pinned` · `403` not the author · `404` no such note on the tree.
 
 ### `GET /me/gifts`
 
@@ -514,8 +530,9 @@ UTC `created_at`. The response additionally includes `actor_username`, dataset
 `tree_code`, and dynamically generated `title` and `body`. Deleting an associated
 user, tree or message through the application also deletes its notifications.
 
-- `new_message`: when a message is created, all current tree adopters except the
-  author receive a notification. The author need not have adopted a tree.
+- `new_message`: when a message is left at a tree, its recipient (another adopter)
+  receives a notification (title `A message is waiting at your tree`). Reading
+  or deleting the message removes the notification.
 - `new_adopter`: when a user joins a tree, existing adopters receive a notification;
   the joining user does not. Repeating an existing adoption, failed adoption and
   disconnection produce none. A later rejoin is a new event.
@@ -544,8 +561,8 @@ curl -H "Authorization: Bearer $TOKEN" 'http://localhost:5001/notifications?unre
     "id": 1, "type": "new_message", "user_id": 2,
     "actor_id": 8, "actor_username": "charlie", "tree_id": 1,
     "tree_code": "2023-01-09_17_2_18_000001", "message_id": 12,
-    "title": "A little kindness for your tree",
-    "body": "charlie left a new message on your tree.",
+    "title": "A message is waiting at your tree",
+    "body": "charlie left a message for you at your tree.",
     "is_read": false, "created_at": "2026-11-28T11:00:00Z"
   }
 ]

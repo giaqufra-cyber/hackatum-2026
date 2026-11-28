@@ -68,7 +68,7 @@ class TreeProfileScreen extends StatelessWidget {
     MaterialPageRoute<void>(builder: (_) => TakeFlowScreen(treeId: treeId)),
   );
 
-  /// The tree's message wall: everyone reads, adopters write.
+  /// The tree's message wall: messages its adopters leave for each other.
   void _openWall(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (ctx) => Scaffold(
@@ -215,7 +215,7 @@ class TreeProfileScreen extends StatelessWidget {
                                     ),
                                     IconButton(
                                       tooltip: adopted
-                                          ? 'Leave a message for ${t.name}'
+                                          ? 'Messages at ${t.name}'
                                           : 'Message wall',
                                       onPressed: () => _openWall(context),
                                       icon: Badge.count(

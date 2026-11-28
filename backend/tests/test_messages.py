@@ -46,9 +46,16 @@ class MessageTests(unittest.TestCase):
     def headers(self, user="alice"):
         return {"Authorization": "Bearer " + self.tokens[user]}
 
-    def create(self, content="Hello", user="alice", tree_id=None, **extra):
+    def create(self, content="Hello", user="alice", tree_id=None, to=None, **extra):
+        # By default alice writes to bob and bob to alice.
+        if to is None:
+            to = self.bob_id if user != "bob" else self.alice_id
         return self.client.post(f"/trees/{tree_id or self.tree_id}/messages",
-                                json={"content": content, **extra}, headers=self.headers(user))
+                                json={"content": content, "recipient_id": to, **extra},
+                                headers=self.headers(user))
+
+    def url(self):
+        return f"/trees/{self.tree_id}/messages"
 
     def test_create_and_list_by_multiple_adopters(self):
         first = self.create("  Hello!  ", author_id=self.bob_id)
@@ -58,8 +65,9 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(first.json["content"], "Hello!")
         self.assertEqual(first.json["author_id"], self.alice_id)
         self.assertEqual(first.json["author_username"], "alice")
+        self.assertEqual(first.json["recipient_username"], "bob")
         self.assertTrue(first.json["created_at"].endswith("Z"))
-        result = self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers())
+        result = self.client.get(self.url(), headers=self.headers())
         self.assertEqual([m["id"] for m in result.json], [second.json["id"], first.json["id"]])
         self.assertEqual([m["author_username"] for m in result.json], ["bob", "alice"])
 
@@ -67,12 +75,11 @@ class MessageTests(unittest.TestCase):
         first = self.create("One").json["id"]
         second = self.create("Two", user="bob").json["id"]
         third = self.create("Three").json["id"]
-        url = f"/trees/{self.tree_id}/messages"
-        newer = self.client.get(url, query_string={"after_id": first}, headers=self.headers())
+        newer = self.client.get(self.url(), query_string={"after_id": first}, headers=self.headers())
         self.assertEqual([m["id"] for m in newer.json], [third, second])
-        none = self.client.get(url, query_string={"after_id": third}, headers=self.headers())
+        none = self.client.get(self.url(), query_string={"after_id": third}, headers=self.headers())
         self.assertEqual(none.json, [])
-        bad = self.client.get(url, query_string={"after_id": "x"}, headers=self.headers())
+        bad = self.client.get(self.url(), query_string={"after_id": "x"}, headers=self.headers())
         self.assertEqual(bad.status_code, 400)
 
     def test_only_adopters_can_write(self):
@@ -82,14 +89,48 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(self.create(tree_id=self.other_tree_id).status_code, 403)
         with app.app_context():
             self.assertEqual(Message.query.count(), 0)
-        # Everyone logged in can still read the wall.
-        self.create()
-        result = self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers("admin"))
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(len(result.json), 1)
+
+    def test_messages_only_for_author_and_recipient(self):
+        with app.app_context():
+            carol = User(username="carol", password_hash="unused", adopted_tree_id=self.tree_id)
+            db.session.add(carol)
+            # A message from the old public wall: nobody sees it any more.
+            db.session.add(Message(tree_id=self.tree_id, author_id=self.alice_id, content="Old"))
+            db.session.commit()
+            self.tokens["carol"] = issue_token(carol)
+        message = self.create("Just for you")
+        self.assertEqual(message.status_code, 201)
+        for user, expected in (("alice", 1), ("bob", 1), ("carol", 0), ("admin", 0)):
+            with self.subTest(user=user):
+                self.assertEqual(len(self.client.get(self.url(), headers=self.headers(user)).json), expected)
+        with app.app_context():
+            notified = Notification.query.filter_by(message_id=message.json["id"]).all()
+            self.assertEqual([n.user_id for n in notified], [self.bob_id])
+            self.assertIn("waiting", notified[0].to_dict()["title"])
+
+    def test_recipient_must_be_fellow_adopter(self):
+        missing = self.client.post(self.url(), json={"content": "Hi"}, headers=self.headers())
+        self.assertEqual(missing.status_code, 400)
+        for recipient_id in (self.admin_id, self.alice_id, 9999, "bob", True):
+            with self.subTest(recipient_id=recipient_id):
+                self.assertEqual(self.create(to=recipient_id).status_code, 400)
+        with app.app_context():
+            self.assertEqual(Message.query.count(), 0)
+
+    def test_reading_deletes_messages(self):
+        message_id = self.create().json["id"]
+        read = f"/messages/{message_id}/read"
+        self.assertEqual(self.client.post(read, headers=self.headers("alice")).status_code, 403)
+        self.assertEqual(self.client.post(read, headers=self.headers("admin")).status_code, 403)
+        self.assertEqual(self.client.post(read, headers=self.headers("bob")).status_code, 204)
+        with app.app_context():
+            self.assertIsNone(db.session.get(Message, message_id))
+            self.assertEqual(Notification.query.count(), 0)
+        self.assertEqual(self.client.post(read, headers=self.headers("bob")).status_code, 404)
+        self.assertEqual(self.client.get(self.url(), headers=self.headers()).json, [])
 
     def test_empty_tree_and_invalid_input(self):
-        self.assertEqual(self.client.get(f"/trees/{self.tree_id}/messages", headers=self.headers()).json, [])
+        self.assertEqual(self.client.get(self.url(), headers=self.headers()).json, [])
         for content in ("", "   ", "x" * 281, None, 123):
             with self.subTest(content=content):
                 self.assertEqual(self.create(content).status_code, 400)
@@ -100,7 +141,7 @@ class MessageTests(unittest.TestCase):
 
     def test_authentication_and_deletion(self):
         message_id = self.create().json["id"]
-        self.assertEqual(self.client.post(f"/trees/{self.tree_id}/messages", json={"content": "a"}).status_code, 401)
+        self.assertEqual(self.client.post(f"/trees/{self.tree_id}/messages", json={"content": "a", "recipient_id": self.bob_id}).status_code, 401)
         self.assertEqual(self.client.get(f"/trees/{self.tree_id}/messages").status_code, 401)
         self.assertEqual(self.client.delete(f"/messages/{message_id}").status_code, 401)
         self.assertEqual(self.client.delete(f"/messages/{message_id}", headers=self.headers("bob")).status_code, 403)
@@ -109,15 +150,22 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/messages/{message_id}", headers=self.headers("admin")).status_code, 204)
 
     def test_admin_deletion_cleans_messages(self):
+        with app.app_context():
+            carol = User(username="carol", password_hash="unused", adopted_tree_id=self.tree_id)
+            db.session.add(carol)
+            db.session.commit()
+            carol_id = carol.id
         self.create()
         self.create(user="bob")
+        self.create("For carol", user="bob", to=carol_id)
         with self.client.session_transaction() as session:
             session["admin_uid"] = self.admin_id
             session["csrf"] = "test-csrf"
         response = self.client.post(f"/admin/users/{self.alice_id}/delete", data={"csrf": "test-csrf"})
         self.assertEqual(response.status_code, 302)
         with app.app_context():
-            self.assertEqual([m.author_id for m in Message.query.all()], [self.bob_id])
+            # Messages alice wrote and those left for her are gone.
+            self.assertEqual([m.content for m in Message.query.all()], ["For carol"])
         response = self.client.post(f"/admin/trees/{self.tree_id}/delete", data={"csrf": "test-csrf"})
         self.assertEqual(response.status_code, 302)
         with app.app_context():

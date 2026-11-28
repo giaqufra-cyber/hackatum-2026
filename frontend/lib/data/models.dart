@@ -108,9 +108,17 @@ class PartnerShop {
 
 /// Someone in a tree's community (a user who adopted it).
 class TreeMember {
-  const TreeMember(this.name, {this.since, this.profilePicturePath});
+  const TreeMember(
+    this.name, {
+    this.since,
+    this.profilePicturePath,
+    this.userId,
+  });
 
   final String name;
+
+  /// Backend user id; null for mock members.
+  final int? userId;
 
   final String? profilePicturePath;
 
@@ -189,6 +197,8 @@ class Gift {
     this.hasPhoto = false,
     this.backendId,
     this.authorProfilePicturePath,
+    this.mine = false,
+    this.pinned = false,
   });
 
   /// A gift from `GET /trees/<id>/gifts` (or nested in a claim) on the
@@ -231,6 +241,8 @@ class Gift {
       care: byName(CareAction.values, json['care']),
       report: byName(ReportType.values, json['report']),
       hasPhoto: json['has_photo'] as bool? ?? false,
+      mine: json['mine'] == true,
+      pinned: json['pinned'] == true,
     );
     final claim = json['claim'];
     if (claim is Map<String, dynamic>) {
@@ -247,8 +259,22 @@ class Gift {
   final GiftTier tier;
   final String author;
   final String? authorProfilePicturePath;
+
+  /// Empty while sealed: a hanging thing's note until you take it, a note
+  /// (words) until you read it (unless it is pinned).
   final String note;
   final DateTime createdAt;
+
+  /// You gave it (also when anonymous).
+  final bool mine;
+
+  /// Notes (words): each person reads a note once, then it is gone from the
+  /// tree for them (others still find it until they read it too). Pinned
+  /// notes stay for everyone to read.
+  bool pinned;
+
+  /// A note you can read without using it up.
+  bool get noteOpen => pinned;
 
   /// Thing gifts.
   final ThingItem? item;
@@ -310,7 +336,9 @@ class Claim {
   bool isActive(DateTime now) => !redeemed && !isExpired(now);
 }
 
-/// A post on a tree's message wall (its guestbook).
+/// A message hanging at a tree, left by one adopter for another. Only the two
+/// of them see it; once the recipient has read it, it is gone
+/// (`/trees/<id>/messages`).
 class WallPost {
   WallPost({
     required this.id,
@@ -318,10 +346,10 @@ class WallPost {
     required this.author,
     required this.text,
     required this.createdAt,
-    this.likes = 0,
-    this.pinned = false,
-    this.backendId,
-    this.authorId,
+    required this.backendId,
+    required this.authorId,
+    required this.recipientId,
+    this.recipient,
     this.authorProfilePicturePath,
   });
 
@@ -337,25 +365,22 @@ class WallPost {
         authorId: json['author_id'] as int,
         authorProfilePicturePath:
             json['author_profile_picture_path'] as String?,
+        recipientId: json['recipient_id'] as int,
+        recipient: json['recipient_username'] as String?,
       );
 
   final String id;
-
-  /// Backend message id; null for the mock posts on the demo trees.
-  final int? backendId;
-
-  /// Backend user id of the author (backend messages only).
-  final int? authorId;
-  final String? authorProfilePicturePath;
+  final int backendId;
   final String treeId;
+
+  /// Backend user ids of who left it and who it is for.
+  final int authorId;
+  final int recipientId;
   final String author;
+  final String? recipient;
+  final String? authorProfilePicturePath;
   final String text;
   final DateTime createdAt;
-  int likes;
-  bool likedByMe = false;
-
-  /// Pinned by a long-time member (house rules, welcome note).
-  final bool pinned;
 }
 
 enum GatheringKind {

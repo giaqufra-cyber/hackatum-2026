@@ -75,7 +75,7 @@ class RatschApp extends StatelessWidget {
           child: RestyleOnThemeChange(
             controller: theme,
             builder: (context) => MaterialApp(
-              title: 'Ratsch-Baum',
+              title: 'Unterm Baum',
               debugShowCheckedModeBanner: false,
               theme: buildRatschTheme(),
               scrollBehavior: const _NoStretchScrollBehavior(),
