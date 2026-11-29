@@ -162,6 +162,18 @@ class _MapScreenState extends State<MapScreen>
                     onTap: () => _centreOnMe(store),
                   ),
                   const SizedBox(height: 8),
+                  ListenableBuilder(
+                    listenable: _map,
+                    builder: (context, _) => CircleIconButton(
+                      icon: _map.tilted
+                          ? Icons.map_outlined
+                          : Icons.view_in_ar_outlined,
+                      tooltip: _map.tilted ? 'Flat map' : '3D map',
+                      color: RatschColors.forest,
+                      onTap: () => _map.tilted = !_map.tilted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   CircleIconButton(
                     icon: Icons.add,
                     tooltip: 'Zoom in',
@@ -343,8 +355,8 @@ class _TreePreview extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Walk within ${RatschStore.reachM.round()} m to open it. '
-                        'Debug: hold the map to teleport there.',
+                        'Walk within ${RatschStore.reachM.round()} m to open it. ',
+                        //'Debug: hold the map to teleport there.',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: RatschColors.warn,

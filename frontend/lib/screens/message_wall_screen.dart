@@ -122,11 +122,10 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
               ),
             for (final m in members ?? const <TreeMember>[])
               ListTile(
-                leading: Avatar(
-                  m.name,
-                  size: 34,
-                  profilePicturePath: m.profilePicturePath,
-                ),
+                dense: true,
+                visualDensity: const VisualDensity(vertical: -4),
+                horizontalTitleGap: 10,
+                leading: Avatar(m.name, size: 30),
                 title: Text(m.name),
                 selected: _recipient?.userId == m.userId,
                 onTap: () => Navigator.pop(ctx, m),
@@ -162,8 +161,33 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
     if (mounted) setState(() => _sending = false);
   }
 
-  /// Opens a sealed message for you. Once you close it, it is gone.
+  /// Opens a sealed message for you, standing at the tree. Once you close
+  /// it, it is gone.
   Future<void> _open(RatschStore store, WallPost post) async {
+    final t = store.tree(widget.treeId);
+    if (!store.inReach(t)) {
+      showToast(
+        context,
+        'Walk to ${t.name} (within ${RatschStore.reachM.round()} m) '
+        'to read it',
+      );
+      return;
+    }
+    if (post.locked) {
+      // Fetched away from the tree: now that you're here, get its text
+      try {
+        await store.loadWall(t.id);
+      } on ApiException catch (e) {
+        if (mounted) showToast(context, e.message);
+        return;
+      }
+      final fresh = store
+          .wallFor(t.id)
+          .where((p) => p.backendId == post.backendId && !p.locked);
+      if (!mounted || fresh.isEmpty) return;
+      post = fresh.first;
+    }
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -173,6 +197,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       await store.readWallPost(post);
       if (mounted) showToast(context, 'The message has let go of the tree.');
     } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    } on StateError catch (e) {
       if (mounted) showToast(context, e.message);
     }
   }
@@ -216,6 +242,8 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       });
     }
     final canPost = store.canPostOnWall(t);
+    // Leaving and reading messages only works standing at the tree
+    final here = store.inReach(t);
     bool forMe(WallPost p) => user != null && p.recipientId == user.id;
     final waiting = posts.where(forMe).length;
 
@@ -243,6 +271,14 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       text:
                           'Log in to leave messages for the other people '
                           'who adopted this tree.',
+                    )
+                  else if (canPost && !here)
+                    _Notice(
+                      icon: Icons.near_me_outlined,
+                      text:
+                          'Walk to ${t.name} (within '
+                          '${RatschStore.reachM.round()} m) to leave a '
+                          'message or read the ones waiting for you.',
                     )
                   else if (canPost)
                     _Composer(
@@ -300,6 +336,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       _SealedCard(
                         post: p,
                         now: store.now,
+                        here: here,
                         onOpen: () => _open(store, p),
                       )
                     else
@@ -536,15 +573,7 @@ class _Composer extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(
-                'You',
-                size: 30,
-                profilePicturePath: context
-                    .dependOnInheritedWidgetOfExactType<AuthScope>()
-                    ?.notifier
-                    ?.user
-                    ?.profilePicturePath,
-              ),
+              Avatar('You', size: 30),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
@@ -681,7 +710,7 @@ class _Notice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.lock_outline, size: 20, color: RatschColors.forest),
+          Icon(icon, size: 20, color: RatschColors.forest),
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
         ],
@@ -695,10 +724,14 @@ class _SealedCard extends StatelessWidget {
   const _SealedCard({
     required this.post,
     required this.now,
+    required this.here,
     required this.onOpen,
   });
   final WallPost post;
   final DateTime now;
+
+  /// You stand at the tree (else it can't be opened yet).
+  final bool here;
   final VoidCallback onOpen;
 
   @override
@@ -707,17 +740,13 @@ class _SealedCard extends StatelessWidget {
       color: RatschColors.forest,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        onTap: onOpen,
+        onTap: here ? onOpen : null,
         borderRadius: BorderRadius.circular(14),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Avatar(
-                post.author,
-                size: 34,
-                profilePicturePath: post.authorProfilePicturePath,
-              ),
+              Avatar(post.author, size: 34),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -733,7 +762,7 @@ class _SealedCard extends StatelessWidget {
                     ),
                     Text(
                       '${timeAgo(post.createdAt, now)} · '
-                      'tap to read, then it lets go',
+                      '${here ? 'tap to read, then it lets go' : 'walk to the tree to read it'}',
                       style: const TextStyle(
                         color: Colors.white70,
                         fontSize: 11,
@@ -742,7 +771,10 @@ class _SealedCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.mail_outline, color: RatschColors.gold),
+              Icon(
+                here ? Icons.mail_outline : Icons.near_me_outlined,
+                color: RatschColors.gold,
+              ),
             ],
           ),
         ),
@@ -762,11 +794,7 @@ class _OpenedMessage extends StatelessWidget {
     return AlertDialog(
       title: Row(
         children: [
-          Avatar(
-            post.author,
-            size: 30,
-            profilePicturePath: post.authorProfilePicturePath,
-          ),
+          Avatar(post.author, size: 30),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -833,11 +861,7 @@ class _MessageCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(
-                post.author,
-                size: 30,
-                profilePicturePath: post.authorProfilePicturePath,
-              ),
+              Avatar(post.author, size: 30),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(

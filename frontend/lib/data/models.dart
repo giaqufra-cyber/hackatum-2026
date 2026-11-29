@@ -13,14 +13,14 @@ enum GiftTier {
     Color(0xFFE0A93B),
   ),
   time(
-    'Time',
+    'Attention',
     'Water it, clean the pit, or report a problem',
     'Free',
     Icons.water_drop_outlined,
     Color(0xFF4A8FC9),
   ),
   thing(
-    'Thing',
+    'Present',
     'Hang a prepaid Brezn, coffee or drink',
     'from €1.50',
     Icons.redeem,
@@ -404,6 +404,7 @@ class WallPost {
     required this.recipientId,
     this.recipient,
     this.authorProfilePicturePath,
+    this.locked = false,
   });
 
   /// A message from `GET /trees/<id>/messages`.
@@ -412,7 +413,7 @@ class WallPost {
         id: 'm${json['id']}',
         treeId: treeId,
         author: json['author_username'] as String,
-        text: json['content'] as String,
+        text: json['content'] as String? ?? '',
         createdAt: DateTime.parse(json['created_at'] as String),
         backendId: json['id'] as int,
         authorId: json['author_id'] as int,
@@ -420,6 +421,7 @@ class WallPost {
             json['author_profile_picture_path'] as String?,
         recipientId: json['recipient_id'] as int,
         recipient: json['recipient_username'] as String?,
+        locked: json['locked'] as bool? ?? false,
       );
 
   final String id;
@@ -434,6 +436,10 @@ class WallPost {
   final String? authorProfilePicturePath;
   final String text;
   final DateTime createdAt;
+
+  /// A message for you, fetched away from the tree: you see it waits, but
+  /// its [text] only comes when you stand at the tree.
+  final bool locked;
 }
 
 enum GatheringKind {

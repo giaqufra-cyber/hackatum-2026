@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/data/api.dart';
 import 'package:frontend/data/auth.dart';
 import 'package:frontend/data/data_trees.dart';
+import 'package:frontend/data/geo.dart';
 import 'package:frontend/data/store.dart';
 import 'package:frontend/screens/tree_profile_screen.dart';
 import 'package:http/http.dart' as http;
@@ -91,6 +92,9 @@ void main() {
     deferCount = releaseOldCount;
     final oldCount = store.checkAdoptedTreeMessages();
     await tester.pump();
+    // Reading it needs you at the tree
+    final at = store.tree(treeId);
+    store.moveUser(LatLon(at.lat, at.lon));
     await store.readWallPost(
       store.wallFor(treeId).firstWhere((post) => post.backendId == 2),
     );
@@ -248,6 +252,8 @@ void main() {
     unseenAlerts = 0;
     await store.checkAdoptedTreeMessages();
     expect(store.unreadPersonalMessages(id), 4);
+    final at = store.tree(id);
+    store.moveUser(LatLon(at.lat, at.lon)); // reading needs you at the tree
     await store.readWallPost(
       store.wallFor(id).firstWhere((post) => post.backendId == 4),
     );

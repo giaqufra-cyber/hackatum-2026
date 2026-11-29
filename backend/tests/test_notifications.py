@@ -30,6 +30,9 @@ class NotificationTests(unittest.TestCase):
     def headers(self, name):
         return {'Authorization': 'Bearer ' + self.tokens[name]}
 
+    # Standing at tree 0 or 1 (leaving and reading messages needs you there)
+    AT = ({'lat': 48.14, 'lon': 11.57}, {'lat': 48.16, 'lon': 11.57})
+
     def adopt(self, name, tree=0):
         return self.client.post(f'/trees/{self.trees[tree]}/adopt', headers=self.headers(name))
 
@@ -40,7 +43,7 @@ class NotificationTests(unittest.TestCase):
             db.session.commit()
 
     def message(self, name, tree=0, to='bob'):
-        return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello', 'recipient_id': self.ids[to]}, headers=self.headers(name))
+        return self.client.post(f'/trees/{self.trees[tree]}/messages', json={'content': 'Hello', 'recipient_id': self.ids[to], **self.AT[tree]}, headers=self.headers(name))
 
     def notifications(self, name, query=''):
         return self.client.get('/notifications' + query, headers=self.headers(name))
@@ -174,7 +177,7 @@ class NotificationTests(unittest.TestCase):
         message = self.message('bob', to='alice')
         self.assertEqual(message.status_code, 201)
         gift = self.client.post(f'/trees/{tree_id}/gifts',
-                                json={'tier': 'words', 'note': 'Hello everyone', 'anonymous': True},
+                                json={'tier': 'words', 'note': 'Hello everyone', 'anonymous': True, **self.AT[0]},
                                 headers=self.headers('bob'))
         self.assertEqual(gift.status_code, 201)
 
@@ -209,10 +212,10 @@ class NotificationTests(unittest.TestCase):
 
         note_url = f"/gifts/{gift.json['id']}/read"
         for name in ('alice', 'charlie'):
-            self.assertEqual(self.client.post(note_url, headers=self.headers(name)).status_code, 200)
+            self.assertEqual(self.client.post(note_url, json=self.AT[0], headers=self.headers(name)).status_code, 200)
             self.assertEqual(nearby(name), [])
         self.assertEqual(self.client.post(f"/messages/{message.json['id']}/read",
-                                         headers=self.headers('alice')).status_code, 204)
+                                         json=self.AT[0], headers=self.headers('alice')).status_code, 204)
         self.assertEqual(self.client.get(count_url, headers=self.headers('alice')).json[
             'unread_personal_count'], 0)
 
@@ -236,7 +239,7 @@ class NotificationTests(unittest.TestCase):
             self.join_quietly(name)
         tree_id = self.trees[0]
         gift = self.client.post(f'/trees/{tree_id}/gifts',
-                                json={'tier': 'words', 'note': 'Hello under the tree'},
+                                json={'tier': 'words', 'note': 'Hello under the tree', **self.AT[0]},
                                 headers=self.headers('alice'))
         self.assertEqual(gift.status_code, 201)
         with app.app_context():

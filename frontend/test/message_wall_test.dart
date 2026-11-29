@@ -67,11 +67,26 @@ void main() {
     );
     expect(requests, isNot(contains('POST /trees/5/messages')));
 
-    // Adopted: the message goes to the backend for bob and shows up first.
+    // Adopted, but away from the tree: nothing is sent
     store.adoptedTreeId = t.id;
+    store.moveUser(const LatLon(48.16, 11.58));
+    await expectLater(
+      store.postToWall(t.id, 'Hello', recipientId: 2),
+      throwsStateError,
+    );
+    expect(requests, isNot(contains('POST /trees/5/messages')));
+
+    // At the tree: the message goes to the backend for bob (with where you
+    // are) and shows up first.
+    store.moveUser(LatLon(t.lat, t.lon));
     await store.loadWall(t.id);
     final post = await store.postToWall(t.id, '  Hello  ', recipientId: 2);
-    expect(posted, {'content': 'Hello', 'recipient_id': 2});
+    expect(posted, {
+      'content': 'Hello',
+      'recipient_id': 2,
+      'lat': t.lat,
+      'lon': t.lon,
+    });
     expect(post.backendId, 2);
     expect(post.recipient, 'bob');
     expect(store.wallFor(t.id).map((p) => p.text), ['Hello', 'Hi alice']);
@@ -226,7 +241,15 @@ void main() {
     expect(await store.checkNearbyWalls(), 0);
     server.add(_message(2, 'Second', authorId: 2));
     expect(await store.checkNearbyWalls(), 1);
-    expect(queries, ['', 'after_id=1', 'after_id=1']);
+    expect(
+      [for (final q in queries) Uri.splitQueryString(q)['after_id']],
+      [null, '1', '1'],
+    );
+    // …each time saying where you are (messages for you are read there)
+    expect(
+      queries.every((q) => Uri.splitQueryString(q)['lat'] == '${t.lat}'),
+      isTrue,
+    );
     expect(store.newWallCount(t.id), 1);
     expect(store.wallFor(t.id).map((p) => p.text), ['Second', 'Hi alice']);
 

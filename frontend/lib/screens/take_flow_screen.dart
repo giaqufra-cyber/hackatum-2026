@@ -273,7 +273,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             _NoteCard(
               gift: g,
               now: store.now,
-              onRead: adopted ? () => _readNote(store, g) : null,
+              onRead: adopted && _atTree ? () => _readNote(store, g) : null,
               onTogglePin: g.mine ? () => _togglePin(store, g) : null,
             ),
             const SizedBox(height: 8),
@@ -324,11 +324,7 @@ class _NoteCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Avatar(
-                    gift.author,
-                    size: 24,
-                    profilePicturePath: gift.authorProfilePicturePath,
-                  ),
+                  Avatar(gift.author, size: 24),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -566,11 +562,7 @@ class _TicketState extends State<_Ticket> {
             children: [
               Row(
                 children: [
-                  Avatar(
-                    g.author,
-                    size: 28,
-                    profilePicturePath: g.authorProfilePicturePath,
-                  ),
+                  Avatar(g.author, size: 28),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

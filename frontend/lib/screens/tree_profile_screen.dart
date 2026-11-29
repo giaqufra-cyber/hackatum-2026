@@ -115,6 +115,8 @@ class TreeProfileScreen extends StatelessWidget {
     final store = RatschScope.of(context);
     final t = store.tree(treeId);
     final adopted = store.adoptedTreeId == t.id;
+    // Hanging, taking and reading only work standing at the tree
+    final here = store.inReach(t);
     final envelopes = store.envelopesFor(t.id);
     final personalUnread = adopted ? store.unreadPersonalMessages(t.id) : 0;
     // Prepaid things first, then the notes everyone can read.
@@ -320,14 +322,20 @@ class TreeProfileScreen extends StatelessWidget {
                                   _HangingStrip(
                                     tree: t,
                                     gifts: hanging,
-                                    onTap: () => _take(context),
+                                    onTap: here ? () => _take(context) : null,
                                   ),
+                                ],
+                                if (!here) ...[
+                                  const SizedBox(height: 10),
+                                  _WalkThere(tree: t),
                                 ],
                                 const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
                                   child: FilledButton(
-                                    onPressed: () => _give(context),
+                                    onPressed: here
+                                        ? () => _give(context)
+                                        : null,
                                     style: pillButton(),
                                     child: const Text('Hang something'),
                                   ),
@@ -647,7 +655,9 @@ class _HangingStrip extends StatefulWidget {
 
   final RatschTree tree;
   final List<Gift> gifts;
-  final VoidCallback onTap;
+
+  /// Null away from the tree: shown, but nothing can be taken or read.
+  final VoidCallback? onTap;
 
   @override
   State<_HangingStrip> createState() => _HangingStripState();
@@ -742,6 +752,53 @@ class _HangingStripState extends State<_HangingStrip> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Away from the tree: how far it is, and (for the demo) a button that walks
+/// you there; hanging, taking and reading messages need you at the tree.
+class _WalkThere extends StatelessWidget {
+  const _WalkThere({required this.tree});
+  final RatschTree tree;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = RatschScope.of(context);
+    final walking = store.walking;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: RatschColors.soft(RatschColors.mint),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.near_me_outlined, size: 18, color: RatschColors.forest),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${formatDistance(store.distanceToM(tree))} away · be within '
+              '${RatschStore.reachM.round()} m to hang, take or read',
+              style: TextStyle(fontSize: 12, color: RatschColors.ink),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: walking ? null : () => store.walkToTree(tree),
+            style: TextButton.styleFrom(
+              foregroundColor: RatschColors.forest,
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: walking
+                ? const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.directions_walk, size: 18),
+            label: Text(walking ? 'Walking…' : 'Walk there'),
+          ),
+        ],
+      ),
     );
   }
 }

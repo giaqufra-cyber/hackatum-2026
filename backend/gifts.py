@@ -17,6 +17,7 @@ from sqlalchemy.orm import joinedload
 
 from auth import current_user
 from db import Claim, Gift, Message, NoteNotification, NoteRead, Tree, User, db
+from presence import require_near
 
 bp = Blueprint("gifts", __name__)
 
@@ -93,6 +94,7 @@ def create_gift(tree_id):
     note = note.strip()
     if tier in ("words", "thing") and not note:
         abort(400, "A note is required for this gift")
+    require_near(tree, "hang something on it")
 
     fields = {}
     if tier == "thing":
@@ -162,6 +164,7 @@ def read_note(gift_id):
     gift = _note_or_404(gift_id)
     user = current_user()
     _require_adopter(user, gift.tree_id, "read its notes")
+    require_near(gift.tree, "read its notes")
     if not gift.on_tree_for(user):
         abort(404, "You already read this note")
     if not gift.read_by(user):
@@ -216,6 +219,7 @@ def claim_gift(gift_id):
     if gift.tier != "thing":
         abort(400, "Only hanging things can be taken")
     _require_adopter(user, gift.tree_id, "take its gifts")
+    require_near(gift.tree, "take its gifts")
     if gift.claim is not None:
         abort(409, "This gift was already taken")
     now = _now()

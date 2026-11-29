@@ -7,9 +7,10 @@ from sqlalchemy.orm import joinedload
 
 from auth import current_user
 from db import Gift, Message, NoteNotification, Notification, db, haversine_m
+from presence import REACH_M
 
 bp = Blueprint("notifications", __name__)
-NEARBY_RADIUS_M = 35
+NEARBY_RADIUS_M = REACH_M
 DELIVERY_BATCH_SIZE = 20
 
 

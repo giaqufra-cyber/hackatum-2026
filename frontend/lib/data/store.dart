@@ -194,9 +194,10 @@ class RatschStore extends ChangeNotifier {
     if (!canTakeFrom(g.treeId)) {
       throw StateError('Only people who adopted this tree can read its notes');
     }
+    requireAt(tree(g.treeId), 'read its notes');
     var text = g.note;
     if (g.backendId != null) {
-      final json = await remote!.api.readNote(g.backendId!);
+      final json = await remote!.api.readNote(g.backendId!, at: userLocation);
       text = json['note'] as String? ?? '';
     }
     g.read = true;
@@ -403,13 +404,24 @@ class RatschStore extends ChangeNotifier {
   /// (the backend enforces the same rule).
   bool canTakeFrom(String treeId) => adoptedTreeId == treeId;
 
+  /// Leaving a message or hanging something at a tree, reading what waits
+  /// there and taking a gift only work standing at it (within [reachM];
+  /// the backend checks the position the app sends, too).
+  void requireAt(RatschTree t, String doing) {
+    if (!inReach(t)) {
+      throw StateError(
+        'Walk to ${t.name} (within ${reachM.round()} m) to $doing',
+      );
+    }
+  }
+
   /// Loads a backend tree's wall (`GET /trees/<id>/messages`). Does nothing
   /// for mock trees. Throws [ApiException] on failure.
   Future<void> loadWall(String treeId) async {
     final t = tree(treeId);
     if (!hasRemoteWall(t)) return;
     final epoch = _userEpoch;
-    final json = await remote!.api.treeMessages(t.backendId!);
+    final json = await remote!.api.treeMessages(t.backendId!, at: userLocation);
     if (epoch != _userEpoch) return; // for the user before
     _wall[treeId] = [for (final m in json) WallPost.fromJson(treeId, m)];
     _wallLoaded.add(treeId);
@@ -540,9 +552,10 @@ class RatschStore extends ChangeNotifier {
   /// You (its recipient) have read [p] (`POST /messages/<id>/read`): it is
   /// gone. Throws [ApiException] on failure.
   Future<void> readWallPost(WallPost p) async {
+    requireAt(tree(p.treeId), 'read your message');
     final api = remote!.api;
     final token = api.token;
-    await api.readMessage(p.backendId);
+    await api.readMessage(p.backendId, at: userLocation);
     if (api.token != token) return;
     _wall[p.treeId]?.removeWhere((q) => q.backendId == p.backendId);
     notifyListeners();
@@ -569,6 +582,7 @@ class RatschStore extends ChangeNotifier {
     final json = await api.treeMessages(
       t.backendId!,
       afterId: _newestWallId(treeId),
+      at: userLocation,
     );
     if (api.token != token || json.isEmpty) return 0;
     final list = _wall.putIfAbsent(treeId, () => []);
@@ -621,6 +635,7 @@ class RatschStore extends ChangeNotifier {
   @override
   void dispose() {
     _wallWatch?.cancel();
+    _walk?.cancel();
     super.dispose();
   }
 
@@ -842,6 +857,7 @@ class RatschStore extends ChangeNotifier {
 
   /// Hand the position back to the real GPS and ask for a fresh fix.
   Future<void> resumeGps() async {
+    _stopWalking();
     if (demoOverride) {
       demoOverride = false;
       final last = _lastGps;
@@ -863,6 +879,53 @@ class RatschStore extends ChangeNotifier {
 
   /// Moves the user. Real GPS updates ([updateGps]) and the debug
   /// teleport both go through this.
+  Timer? _walk;
+  Completer<void>? _walked;
+
+  /// True while [walkTo] moves your position.
+  bool get walking => _walk != null;
+
+  /// Debug: moves your position smoothly to [target] (the map's long-press,
+  /// a tree's "Walk there"), taking longer for longer ways. Like a teleport
+  /// it holds against the GPS until [resumeGps]. A new walk replaces the one
+  /// under way. Completes on arrival (or when replaced).
+  Future<void> walkTo(LatLon target) {
+    _stopWalking();
+    startDemoPosition();
+    final from = userLocation;
+    final metres = haversineM(from.lat, from.lon, target.lat, target.lon);
+    const frame = Duration(milliseconds: 16);
+    // 0.6 s across the street … 2.5 s across town
+    final ms = (600 + metres * 1.5).clamp(600, 2500);
+    final frames = math.max(1, (ms / frame.inMilliseconds).round());
+    final done = _walked = Completer<void>();
+    var i = 0;
+    _walk = Timer.periodic(frame, (timer) {
+      i++;
+      final t = Curves.easeInOut.transform(i / frames);
+      moveUser(
+        LatLon(
+          from.lat + (target.lat - from.lat) * t,
+          from.lon + (target.lon - from.lon) * t,
+        ),
+      );
+      if (i >= frames) _stopWalking();
+    });
+    notifyListeners();
+    return done.future;
+  }
+
+  void _stopWalking() {
+    _walk?.cancel();
+    _walk = null;
+    final done = _walked;
+    _walked = null;
+    if (done != null && !done.isCompleted) done.complete();
+  }
+
+  /// Debug: walks you to [t], stopping a few metres in front of it.
+  Future<void> walkToTree(RatschTree t) => walkTo(offsetM(t.lat, t.lon, 0, -6));
+
   void moveUser(LatLon p) {
     final before = _wallWatch == null ? null : treesInReach.toSet();
     userLocation = LatLon(
@@ -1046,6 +1109,7 @@ class RatschStore extends ChangeNotifier {
     if (tier == GiftTier.thing && !t.hasPartner) {
       throw StateError('${t.name} has no partner shop yet');
     }
+    requireAt(t, 'hang something on it');
     if (hasRemoteGifts(t)) {
       final json = await remote!.api.createGift(t.backendId!, {
         'tier': tier.name,
@@ -1058,7 +1122,7 @@ class RatschStore extends ChangeNotifier {
           'report': report?.name,
           'has_photo': hasPhoto,
         },
-      });
+      }, at: userLocation);
       final gift = Gift.fromJson(json, treeId: treeId, me: me);
       if (gift == null) throw StateError('Unexpected gift from the server');
       _putRemote(gift);
@@ -1102,12 +1166,13 @@ class RatschStore extends ChangeNotifier {
     if (!canTakeFrom(gift.treeId)) {
       throw StateError('Only people who adopted this tree can take its gifts');
     }
+    requireAt(tree(gift.treeId), 'take its gifts');
     if (!gift.isHanging) throw StateError('This gift was already taken');
     final Claim claim;
     if (gift.backendId != null) {
       final Map<String, dynamic> json;
       try {
-        json = await remote!.api.claimGift(gift.backendId!);
+        json = await remote!.api.claimGift(gift.backendId!, at: userLocation);
       } on ApiException catch (e) {
         // Someone was faster: show what is still hanging.
         if (e.statusCode == 409) {
@@ -1270,12 +1335,14 @@ class RatschStore extends ChangeNotifier {
     if (!hasRemoteWall(t)) {
       throw StateError('Log in to leave messages at ${t.name}');
     }
+    requireAt(t, 'leave a message');
     final api = remote!.api;
     final token = api.token;
     final json = await api.postTreeMessage(
       t.backendId!,
       text.trim(),
       recipientId: recipientId,
+      at: userLocation,
     );
     final post = WallPost.fromJson(treeId, json);
     if (api.token != token) return post;

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'geo.dart';
+
 /// Backend base URL. Override at build time, e.g.
 /// `flutter run --dart-define=API_URL=http://10.0.2.2:5001` (Android emulator).
 const apiBaseUrl = String.fromEnvironment(
@@ -171,31 +173,49 @@ class ApiClient {
 
   /// `GET /trees/<id>/messages` → the tree's message wall, newest first.
   /// With [afterId] only the messages newer than that message id (polling).
+  /// The messages for you only come with their text when [at] (where you
+  /// are) is at the tree; otherwise they are `locked`.
   Future<List<Map<String, dynamic>>> treeMessages(
     int id, {
     int? afterId,
+    LatLon? at,
   }) async {
-    final query = afterId == null ? '' : '?after_id=$afterId';
-    final json =
-        await _send('GET', '/trees/$id/messages$query') as List<dynamic>;
+    final query = Uri(
+      queryParameters: {
+        'after_id': ?afterId?.toString(),
+        if (at != null) ...{'lat': '${at.lat}', 'lon': '${at.lon}'},
+      },
+    ).query;
+    final path = '/trees/$id/messages${query.isEmpty ? '' : '?$query'}';
+    final json = await _send('GET', path) as List<dynamic>;
     return json.cast<Map<String, dynamic>>();
   }
 
   /// `POST /trees/<id>/messages` → the new message, left at the tree for
   /// [recipientId] (another adopter). Only adopters of the tree may write
-  /// (403 otherwise); [content] is 1–280 characters.
+  /// (403 otherwise), standing at it ([at]); [content] is 1–280 characters.
   Future<Map<String, dynamic>> postTreeMessage(
     int id,
     String content, {
     required int recipientId,
+    required LatLon at,
   }) async => await _send(
     'POST',
     '/trees/$id/messages',
-    body: {'content': content, 'recipient_id': recipientId},
+    body: {'content': content, 'recipient_id': recipientId, ..._position(at)},
   ) as Map<String, dynamic>;
 
-  /// `POST /messages/<id>/read` (recipient only): the message is deleted.
-  Future<void> readMessage(int id) => _send('POST', '/messages/$id/read');
+  /// `POST /messages/<id>/read` (recipient only, at the tree): the message
+  /// is deleted.
+  Future<void> readMessage(int id, {required LatLon at}) =>
+      _send('POST', '/messages/$id/read', body: _position(at));
+
+  /// Where you are, for the requests that need you at the tree (the backend
+  /// checks you are within its reach).
+  static Map<String, double> _position(LatLon at) => {
+    'lat': at.lat,
+    'lon': at.lon,
+  };
 
   Future<List<TreeAlert>> nearbyTreeAlerts(
     int treeId,
@@ -255,28 +275,42 @@ class ApiClient {
   /// `POST /trees/<id>/gifts` → the new gift. [body] holds `tier`, `note`,
   /// `anonymous` and, depending on the tier, `item` + `shop_id` (thing) or
   /// `care` + `has_photo` / `report` (time).
+  /// Only standing at the tree ([at]).
   Future<Map<String, dynamic>> createGift(
     int treeId,
-    Map<String, Object?> body,
-  ) async =>
-      await _send('POST', '/trees/$treeId/gifts', body: body)
-          as Map<String, dynamic>;
+    Map<String, Object?> body, {
+    required LatLon at,
+  }) async => await _send(
+    'POST',
+    '/trees/$treeId/gifts',
+    body: {...body, ..._position(at)},
+  ) as Map<String, dynamic>;
 
   /// `POST /gifts/<id>/claim` → the claim with its `code`, `expires_at` and
   /// the `gift` (including the note). 409 if someone was faster, 429 if you
   /// already took a gift this week.
   /// `POST /gifts/<id>/read` → the note with its text. Unless it is pinned
   /// or yours, reading it takes it off the tree.
-  Future<Map<String, dynamic>> readNote(int giftId) async =>
-      await _send('POST', '/gifts/$giftId/read') as Map<String, dynamic>;
+  /// Only standing at the tree ([at]).
+  Future<Map<String, dynamic>> readNote(
+    int giftId, {
+    required LatLon at,
+  }) async =>
+      await _send('POST', '/gifts/$giftId/read', body: _position(at))
+          as Map<String, dynamic>;
 
   /// `PUT /gifts/<id>/pin` (the note's author) → the note.
   Future<Map<String, dynamic>> pinNote(int giftId, bool pinned) async =>
       await _send('PUT', '/gifts/$giftId/pin', body: {'pinned': pinned})
           as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> claimGift(int giftId) async =>
-      await _send('POST', '/gifts/$giftId/claim') as Map<String, dynamic>;
+  /// Only standing at the tree ([at]).
+  Future<Map<String, dynamic>> claimGift(
+    int giftId, {
+    required LatLon at,
+  }) async =>
+      await _send('POST', '/gifts/$giftId/claim', body: _position(at))
+          as Map<String, dynamic>;
 
   /// `GET /me/claims` → the gifts you took, newest first.
   Future<List<Map<String, dynamic>>> myClaims() async {

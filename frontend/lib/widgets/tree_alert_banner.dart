@@ -42,6 +42,7 @@ class _TreeAlertBannerState extends State<TreeAlertBanner> {
 
   RatschStore get _store => widget.store;
   bool get _visible => _active && _routeVisible;
+
   /// A debug teleport (long-press on the map) counts as standing there.
   bool get _usingDemoPosition => _store.demoOverride;
 

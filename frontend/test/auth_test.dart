@@ -105,9 +105,7 @@ void main() {
     expect(find.text('Use at least 8 characters'), findsOneWidget);
   });
 
-  testWidgets('Guest: can skip login and sees a guest profile', (
-    tester,
-  ) async {
+  testWidgets('Guest: can skip login and sees a guest profile', (tester) async {
     await _pumpApp(tester, _signedOut());
     await tester.tap(find.text('Continue without account'));
     await tester.pumpAndSettle();

@@ -1,7 +1,9 @@
 """Messages that hang at a tree for one of its adopters.
 
 An adopter leaves a message at their tree for a fellow adopter. Only the two
-of them can see it. Once the recipient has read it, it is deleted.
+of them can see it. Once the recipient has read it, it is deleted. Leaving
+and reading one both need you at the tree (presence.py): away from it, the
+messages waiting for you show without their text.
 """
 
 from flask import Blueprint, abort, request
@@ -10,6 +12,7 @@ from sqlalchemy.orm import joinedload
 
 from auth import current_user
 from db import Message, Notification, Tree, User, db
+from presence import near, require_near
 from tree_memory import answer_nudges
 
 bp = Blueprint("messages", __name__)
@@ -25,6 +28,7 @@ def create_message(tree_id):
     author = current_user()
     if author.adopted_tree_id != tree.id:
         abort(403, "Only people who adopted this tree can leave a message")
+    require_near(tree, "leave a message")
     recipient_id = data.get("recipient_id")
     if not isinstance(recipient_id, int) or isinstance(recipient_id, bool):
         abort(400, "recipient_id must be the user id of someone who adopted this tree")
@@ -45,7 +49,7 @@ def create_message(tree_id):
 
 @bp.get("/trees/<int:tree_id>/messages")
 def list_messages(tree_id):
-    db.session.get(Tree, tree_id) or abort(404)
+    tree = db.session.get(Tree, tree_id) or abort(404)
     user = current_user()
     # Only adopters read the messages at a tree
     if user.adopted_tree_id != tree_id:
@@ -64,7 +68,15 @@ def list_messages(tree_id):
             abort(400, "after_id must be an integer")
         query = query.filter(Message.id > after_id)
     messages = query.order_by(Message.created_at.desc(), Message.id.desc()).all()
-    return [message.to_dict() for message in messages]
+    # Away from the tree you see that something waits for you, not what
+    here = near(tree)
+    rows = []
+    for message in messages:
+        row = message.to_dict()
+        if not here and message.recipient_id == user.id:
+            row.update(content=None, locked=True)
+        rows.append(row)
+    return rows
 
 
 @bp.post("/messages/<int:message_id>/read")
@@ -76,6 +88,7 @@ def read_message(message_id):
         abort(403, "Only the person the message is for can read it")
     if user.adopted_tree_id != message.tree_id:
         abort(403, "Only people who adopted this tree can read its messages")
+    require_near(message.tree, "read your message")
     db.session.delete(message)
     db.session.commit()
     return "", 204

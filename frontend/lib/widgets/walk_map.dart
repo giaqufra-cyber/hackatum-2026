@@ -23,10 +23,14 @@ class WalkMapController extends ChangeNotifier {
   static const minMpp = 0.3;
   static const maxMpp = 160.0;
 
-  /// Zoom that fits the city of Munich.
+  /// Zoom that fits the city of Munich (less if the view would reach past
+  /// the map data).
   static const cityMpp = 70.0;
 
-  /// Below this zoom trees are drawn as pins, above it as small dots.
+  /// Zoomed out, trees are small dots on the ground. Zooming in past
+  /// [pinFadeMpp] they grow out of the ground one by one (as pins, or little
+  /// trees on the tilted map) until all of them stand at [pinMaxMpp].
+  static const pinFadeMpp = 9.0;
   static const pinMaxMpp = 6.0;
 
   Offset _center;
@@ -35,14 +39,58 @@ class WalkMapController extends ChangeNotifier {
   Offset get center => _center;
   double get metersPerPixel => _mpp;
 
+  /// What the map shows around [center], in screen pixels at 1 m/px (set
+  /// by the map: its size, and how far it reaches into the distance when
+  /// tilted). Keeps the view inside the map data.
+  Rect? _view;
+
   void _set(Offset center, double mpp) {
-    final b = WorldProjection.regionBounds;
-    _center = Offset(
-      center.dx.clamp(b.left, b.right),
-      center.dy.clamp(b.top, b.bottom),
-    );
-    _mpp = mpp.clamp(minMpp, maxMpp);
+    final (c, m) = _fit(center, mpp);
+    _center = c;
+    _mpp = m;
     notifyListeners();
+  }
+
+  /// [center] and [mpp] limited so the whole view stays on the map data
+  /// ([WorldProjection.regionBounds]): no zooming out or panning past it.
+  (Offset, double) _fit(Offset center, double mpp) {
+    final b = WorldProjection.regionBounds;
+    final v = _view;
+    if (v == null) {
+      return (
+        Offset(
+          center.dx.clamp(b.left, b.right),
+          center.dy.clamp(b.top, b.bottom),
+        ),
+        mpp.clamp(minMpp, maxMpp),
+      );
+    }
+    final most = math.min(
+      maxMpp,
+      math.min(b.width / v.width, b.height / v.height),
+    );
+    final m = mpp.clamp(minMpp, math.max(minMpp, most)).toDouble();
+    double within(double x, double lo, double hi) =>
+        lo <= hi ? x.clamp(lo, hi) : (lo + hi) / 2;
+    return (
+      Offset(
+        within(center.dx, b.left - v.left * m, b.right - v.right * m),
+        within(center.dy, b.top - v.top * m, b.bottom - v.bottom * m),
+      ),
+      m,
+    );
+  }
+
+  /// The map's size or tilt changed: remember its view and move back onto
+  /// the map data if needed (after this frame, as it's called while
+  /// building).
+  void _viewChanged(Rect view) {
+    if (view == _view) return;
+    _view = view;
+    final (c, m) = _fit(_center, _mpp);
+    if (c != _center || m != _mpp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _set(_center, _mpp));
+    }
   }
 
   void jumpTo(LatLon p, {double? metersPerPixel}) =>
@@ -52,28 +100,115 @@ class WalkMapController extends ChangeNotifier {
 
   /// Zoom by [factor] (>1 = closer) around the screen centre.
   void zoomBy(double factor) => _set(_center, _mpp / factor);
+
+  /// Tilted 3D view (the ground leans back, trees stand on it) or flat,
+  /// straight from above.
+  bool get tilted => _tilted;
+  bool _tilted = true;
+  set tilted(bool value) {
+    if (value == _tilted) return;
+    _tilted = value;
+    notifyListeners();
+  }
 }
 
+/// From world metres to the screen. The ground is first laid out flat
+/// ("flat" coordinates: the plain top-down map, [center] in the middle), then
+/// tilted back by [tilt] around the screen's middle and seen in perspective:
+/// the far (upper) part shrinks, the near part grows.
 class _Camera {
-  _Camera(this.center, this.mpp, this.size);
+  _Camera(this.center, this.mpp, this.size, [this.tilt = 0])
+    : _cos = math.cos(tilt),
+      _sin = math.sin(tilt),
+      _eye = math.max(size.height, 1) * 1.5;
+
   final Offset center;
   final double mpp;
   final Size size;
 
-  Offset toScreen(Offset m) => (m - center) / mpp + size.center(Offset.zero);
-  Offset toWorld(Offset s) => (s - size.center(Offset.zero)) * mpp + center;
+  /// Radians the ground leans back (0 = straight from above).
+  final double tilt;
+  final double _cos, _sin;
+
+  /// Distance of the eye from the screen, in pixels (sets the perspective).
+  final double _eye;
+
+  Offset get _pivot => size.center(Offset.zero);
+
+  /// World metres → flat map pixels.
+  Offset flat(Offset m) => (m - center) / mpp + _pivot;
+
+  /// Flat map pixels → world metres.
+  Offset flatToWorld(Offset f) => (f - _pivot) * mpp + center;
+
+  /// How much bigger than on the flat map things look at flat point [f]
+  /// (<1 far away, >1 close).
+  double depth(Offset f) => _eye / (_eye - (f.dy - _pivot.dy) * _sin);
+
+  Offset project(Offset f) {
+    final d = f - _pivot;
+    final k = depth(f);
+    return _pivot + Offset(d.dx * k, d.dy * _cos * k);
+  }
+
+  Offset unproject(Offset screen) {
+    final d = screen - _pivot;
+    final y = d.dy * _eye / (_cos * _eye + d.dy * _sin);
+    final k = _eye / (_eye - y * _sin);
+    return _pivot + Offset(d.dx / k, y);
+  }
+
+  Offset toScreen(Offset m) => project(flat(m));
+  Offset toWorld(Offset s) => flatToWorld(unproject(s));
   Offset latLon(double lat, double lon) =>
       toScreen(WorldProjection.toMeters(lat, lon));
-  Rect get worldRect => Rect.fromCenter(
-    center: center,
-    width: size.width * mpp,
-    height: size.height * mpp,
-  );
+  Offset flatLatLon(double lat, double lon) =>
+      flat(WorldProjection.toMeters(lat, lon));
+
+  /// The centre that puts world point [anchor] under [screen] at [mpp].
+  Offset centerFor(Offset anchor, Offset screen, double mpp) =>
+      anchor - (unproject(screen) - _pivot) * mpp;
+
+  /// The part of the flat map that ends up on screen.
+  Rect get flatRect {
+    final corners = [
+      for (final c in [
+        Offset.zero,
+        Offset(size.width, 0),
+        Offset(0, size.height),
+        Offset(size.width, size.height),
+      ])
+        unproject(c),
+    ];
+    return Rect.fromLTRB(
+      corners.map((c) => c.dx).reduce(math.min),
+      corners.map((c) => c.dy).reduce(math.min),
+      corners.map((c) => c.dx).reduce(math.max),
+      corners.map((c) => c.dy).reduce(math.max),
+    );
+  }
+
+  Rect get worldRect {
+    final f = flatRect;
+    return Rect.fromPoints(flatToWorld(f.topLeft), flatToWorld(f.bottomRight));
+  }
+
+  /// Draws flat map pixels where [project] puts them (for the ground).
+  Matrix4 get matrix {
+    final m = Matrix4.identity()
+      ..setEntry(1, 1, _cos)
+      ..setEntry(3, 1, -_sin / _eye);
+    return Matrix4.translationValues(_pivot.dx, _pivot.dy, 0) *
+        m *
+        Matrix4.translationValues(-_pivot.dx, -_pivot.dy, 0);
+  }
 }
 
 /// Walkable street-level map of Munich in the Ratsch-Baum park style.
 ///
 /// * Drag / pinch / mouse wheel / double-tap to move around (limited to the Munich area).
+/// * Tilted ([WalkMapController.tilted]): the ground leans back in
+///   perspective and the trees near you stand on it as little 3D trees.
 /// * Only trees within [RatschStore.reachM] of you can be tapped.
 /// * Your position follows the phone GPS. For debugging, long-press the map
 ///   to teleport there (until `RatschStore.resumeGps`).
@@ -108,7 +243,55 @@ class WalkMap extends StatefulWidget {
   State<WalkMap> createState() => _WalkMapState();
 }
 
-class _WalkMapState extends State<WalkMap> {
+class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
+  /// How far the ground leans back when tilted.
+  static const _tiltAngle = 40 * math.pi / 180;
+
+  /// 0 = flat … 1 = tilted, animated when switching.
+  late final AnimationController _tilt = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 450),
+    value: widget.controller.tilted ? 1 : 0,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_tiltChanged);
+  }
+
+  @override
+  void didUpdateWidget(WalkMap old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_tiltChanged);
+      widget.controller.addListener(_tiltChanged);
+      _tiltChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_tiltChanged);
+    _tilt.dispose();
+    super.dispose();
+  }
+
+  void _tiltChanged() {
+    final target = _ctl.tilted ? 1.0 : 0.0;
+    if (_tilt.value != target && !_tilt.isAnimating ||
+        _tilt.isAnimating && (_tilt.velocity > 0) != _ctl.tilted) {
+      _tilt.animateTo(target, curve: Curves.easeInOut);
+    }
+  }
+
+  _Camera _camera([Offset? center, double? mpp]) => _Camera(
+    center ?? _ctl.center,
+    mpp ?? _ctl.metersPerPixel,
+    _size,
+    _tilt.value * _tiltAngle,
+  );
+
   // Gesture start state.
   Offset _startCenter = Offset.zero;
   double _startMpp = 1;
@@ -159,12 +342,9 @@ class _WalkMapState extends State<WalkMap> {
       WalkMapController.maxMpp,
     );
     // Keep the world point between the fingers between the fingers.
-    final anchor = _Camera(
-      _pinchStartCenter,
-      _pinchStartMpp,
-      _size,
-    ).toWorld(_pinchStartFocal);
-    _ctl._set(anchor - (focal - _size.center(Offset.zero)) * mpp, mpp);
+    final cam = _camera(_pinchStartCenter, _pinchStartMpp);
+    final anchor = cam.toWorld(_pinchStartFocal);
+    _ctl._set(cam.centerFor(anchor, focal, mpp), mpp);
   }
 
   void _onPointerEnd(PointerEvent e) {
@@ -193,25 +373,21 @@ class _WalkMapState extends State<WalkMap> {
       WalkMapController.maxMpp,
     );
     // Keep the world point that was under the fingers under the fingers.
-    final anchor = _Camera(_startCenter, _startMpp, _size).toWorld(_startFocal);
-    final center =
-        anchor - (d.localFocalPoint - _size.center(Offset.zero)) * mpp;
-    _ctl._set(center, mpp);
+    final cam = _camera(_startCenter, _startMpp);
+    final anchor = cam.toWorld(_startFocal);
+    _ctl._set(cam.centerFor(anchor, d.localFocalPoint, mpp), mpp);
   }
 
   void _onWheel(PointerSignalEvent e) {
     if (e is! PointerScrollEvent) return;
     widget.onUserMove?.call();
-    final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
+    final cam = _camera();
     final anchor = cam.toWorld(e.localPosition);
     final mpp = (cam.mpp * math.exp(e.scrollDelta.dy / 400)).clamp(
       WalkMapController.minMpp,
       WalkMapController.maxMpp,
     );
-    _ctl._set(
-      anchor - (e.localPosition - _size.center(Offset.zero)) * mpp,
-      mpp,
-    );
+    _ctl._set(cam.centerFor(anchor, e.localPosition, mpp), mpp);
   }
 
   Offset? _doubleTapPos;
@@ -220,22 +396,21 @@ class _WalkMapState extends State<WalkMap> {
   void _onDoubleTap() {
     widget.onUserMove?.call();
     final pos = _doubleTapPos ?? _size.center(Offset.zero);
-    final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
+    final cam = _camera();
     final anchor = cam.toWorld(pos);
     final mpp = (cam.mpp / 2).clamp(
       WalkMapController.minMpp,
       WalkMapController.maxMpp,
     );
-    _ctl._set(anchor - (pos - _size.center(Offset.zero)) * mpp, mpp);
+    _ctl._set(cam.centerFor(anchor, pos, mpp), mpp);
   }
 
-  /// Debug: puts you right where the map was held. The position wins over
-  /// GPS until "back to you".
+  /// Debug: walks you (smoothly) to where the map was held. The position
+  /// wins over GPS until "back to you".
   void _teleport(Offset screenPos) {
-    final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
+    final cam = _camera();
     RatschScope.read(context)
-      ..startDemoPosition()
-      ..moveUser(WorldProjection.toLatLon(cam.toWorld(screenPos)));
+        .walkTo(WorldProjection.toLatLon(cam.toWorld(screenPos)));
   }
 
   @override
@@ -274,6 +449,7 @@ class _WalkMapState extends State<WalkMap> {
               child: ListenableBuilder(
                 listenable: Listenable.merge([
                   _ctl,
+                  _tilt,
                   if (widget.reveal != null) widget.reveal!,
                 ]),
                 builder: (context, _) => _buildMap(context),
@@ -287,7 +463,8 @@ class _WalkMapState extends State<WalkMap> {
 
   Widget _buildMap(BuildContext context) {
     final store = RatschScope.of(context);
-    final cam = _Camera(_ctl.center, _ctl.metersPerPixel, _size);
+    final cam = _camera();
+    _ctl._viewChanged(cam.flatRect.shift(-cam._pivot));
 
     // Ask the store (later: the API) for the trees in view, plus a margin.
     final view = cam.worldRect.inflate(60 * cam.mpp);
@@ -310,87 +487,149 @@ class _WalkMapState extends State<WalkMap> {
               .toList();
     }
 
-    final user = cam.latLon(store.userLocation.lat, store.userLocation.lon);
+    final userFlat = cam.flatLatLon(
+      store.userLocation.lat,
+      store.userLocation.lon,
+    );
+    final user = cam.project(userFlat);
     final reachPx = math.max(RatschStore.reachM / cam.mpp, 8.0);
-    final pins = cam.mpp <= WalkMapController.pinMaxMpp;
+    // 0 = all dots … 1 = all trees standing
+    final grow =
+        ((WalkMapController.pinFadeMpp - cam.mpp) /
+                (WalkMapController.pinFadeMpp - WalkMapController.pinMaxMpp))
+            .clamp(0.0, 1.0);
+    // Each tree grows at its own moment within that, so they come one by one
+    double appear(RatschTree t) {
+      if (grow >= 1 || store.inReach(t)) return grow > 0 ? 1 : 0;
+      final start = (t.id.hashCode % 1000) / 1000 * 0.6;
+      return ((grow - start) / 0.4).clamp(0.0, 1.0);
+    }
+
+    // Little 3D trees once the ground leans back noticeably
+    final standing = _tilt.value > 0.35;
+    final onScreen = (Offset.zero & cam.size).inflate(60);
 
     // Your home tree is drawn on its own, on top, and as a pin even when
     // the others are dots.
     final home = store.adoptedTree;
-    final homeAt = home == null ? null : cam.latLon(home.lat, home.lon);
-    final showHome =
-        homeAt != null && (Offset.zero & cam.size).inflate(40).contains(homeAt);
+    final homeFlat = home == null ? null : cam.flatLatLon(home.lat, home.lon);
+    final homeAt = homeFlat == null ? null : cam.project(homeFlat);
+    final showHome = homeAt != null && onScreen.contains(homeAt);
     final others = [
       for (final t in trees)
         if (t.id != home?.id) t,
     ];
 
-    // Draw south-most last so pins overlap naturally.
+    // Draw the far (north-most) ones first so nearer ones overlap them.
     final sorted = others..sort((a, b) => b.lat.compareTo(a.lat));
+    final ground = cam.flatRect.inflate(40);
 
     return Stack(
       clipBehavior: Clip.hardEdge,
       children: [
+        // The ground: drawn flat, then leaned back in perspective.
         Positioned.fill(
-          child: CustomPaint(
-            painter: MunichBasemapPainter(
-              worldTopLeft: cam.worldRect.topLeft,
-              mpp: cam.mpp,
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: CustomPaint(
-            painter: _GroundPainter(
-              camera: cam,
-              dots: pins
-                  ? const []
-                  : [
-                      for (final t in others)
-                        (
-                          cam.latLon(t.lat, t.lon),
-                          widget.filter == null || widget.filter!(t)
-                              ? RatschColors.activity[store.activityLevel(t)]
-                              : const Color(0x33809070),
-                        ),
-                    ],
-            ),
-          ),
-        ),
-        ..._placeLabels(cam),
-        // Reach circle around you.
-        Positioned(
-          left: user.dx - reachPx,
-          top: user.dy - reachPx,
-          width: reachPx * 2,
-          height: reachPx * 2,
           child: IgnorePointer(
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: RatschColors.forest.withValues(alpha: 0.08),
+            child: Transform(
+              transform: cam.matrix,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fromRect(
+                    rect: ground,
+                    child: CustomPaint(
+                      painter: MunichBasemapPainter(
+                        worldTopLeft: cam.flatToWorld(ground.topLeft),
+                        mpp: cam.mpp,
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _GroundPainter(
+                        camera: cam,
+                        dots: grow >= 1
+                            ? const []
+                            : [
+                                for (final t in others)
+                                  if (appear(t) < 1)
+                                    (
+                                      cam.flatLatLon(t.lat, t.lon),
+                                      widget.filter == null || widget.filter!(t)
+                                          ? RatschColors.activity[store
+                                                .activityLevel(t)]
+                                          : const Color(0x33809070),
+                                      1 - appear(t),
+                                    ),
+                              ],
+                      ),
+                    ),
+                  ),
+                  // Reach circle around you, on the ground.
+                  Positioned(
+                    left: userFlat.dx - reachPx,
+                    top: userFlat.dy - reachPx,
+                    width: reachPx * 2,
+                    height: reachPx * 2,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: RatschColors.forest.withValues(alpha: 0.08),
+                      ),
+                      child: CustomPaint(
+                        painter: DashedCirclePainter(
+                          color: RatschColors.forest.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              child: CustomPaint(
-                painter: DashedCirclePainter(
-                  color: RatschColors.forest.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        // Haze over the distance.
+        if (_tilt.value > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: cam.size.height * 0.3,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      RatschColors.mapGround.withValues(
+                        alpha: 0.85 * _tilt.value,
+                      ),
+                      RatschColors.mapGround.withValues(alpha: 0),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        if (pins)
+        ..._placeLabels(cam),
+        if (grow > 0)
           for (final t in sorted)
-            _positionedPin(
-              cam.latLon(t.lat, t.lon),
-              _MapPin(
-                tree: t,
-                level: store.activityLevel(t),
-                inReach: store.inReach(t),
-                dimmed: widget.filter != null && !widget.filter!(t),
-                showName: cam.mpp < 2.5 && t.story != null,
-                onTap: () => widget.onOpenTree(t),
+            if (appear(t) > 0 && onScreen.contains(cam.latLon(t.lat, t.lon)))
+              _positionedPin(
+                cam.latLon(t.lat, t.lon),
+                _MapPin(
+                  tree: t,
+                  level: store.activityLevel(t),
+                  inReach: store.inReach(t),
+                  dimmed: widget.filter != null && !widget.filter!(t),
+                  showName: cam.mpp < 2.5 && t.story != null,
+                  standing: standing,
+                  scale: cam.depth(cam.flatLatLon(t.lat, t.lon)),
+                  appear: appear(t),
+                  onTap: () => widget.onOpenTree(t),
+                ),
               ),
-            ),
         if (home != null && homeAt != null && showHome)
           _positionedPin(
             homeAt,
@@ -401,6 +640,8 @@ class _WalkMapState extends State<WalkMap> {
               dimmed: false,
               showName: false,
               home: true,
+              standing: standing,
+              scale: cam.depth(homeFlat!),
               onTap: () => widget.onOpenTree(home),
             ),
           ),
@@ -413,12 +654,12 @@ class _WalkMapState extends State<WalkMap> {
     );
   }
 
-  /// Anchors a pin's bottom-centre circle on [p].
+  /// Anchors a pin's circle centre (or a standing tree's foot) on [p].
   Widget _positionedPin(Offset p, _MapPin pin) {
     return Positioned(
       key: ValueKey(pin.tree.id),
       left: p.dx - 70,
-      top: p.dy - _MapPin.anchorFromTop(pin),
+      top: p.dy - pin.anchorFromTop,
       width: 140,
       child: Center(child: pin),
     );
@@ -461,6 +702,9 @@ class _MapPin extends StatelessWidget {
     required this.showName,
     required this.onTap,
     this.home = false,
+    this.standing = false,
+    this.scale = 1,
+    this.appear = 1,
   });
 
   final RatschTree tree;
@@ -473,16 +717,33 @@ class _MapPin extends StatelessWidget {
   /// Your adopted tree: a heart badge on its pin.
   final bool home;
 
+  /// A little 3D tree standing on the tilted ground instead of a round pin,
+  /// [scale]d by how near it is.
+  final bool standing;
+  final double scale;
+
+  /// 0…1 while growing out of the ground (zooming in), 1 = fully there.
+  final double appear;
+  double get _grown => Curves.easeOut.transform(appear);
+
   /// The home tree's heart badge.
   static const homeColor = Color(0xFFC0504D);
 
   static const _labelH = 21.0;
-  double get size => inReach ? 34 : (home ? 30 : 24);
-  bool get hasLabel => inReach || showName;
+  double get size => (inReach ? 34 : (home ? 30 : 24)) * (0.4 + 0.6 * _grown);
+  bool get hasLabel => (inReach || showName) && appear >= 1;
 
-  /// Distance from the widget's top to the pin circle's centre.
-  static double anchorFromTop(_MapPin p) =>
-      (p.hasLabel ? _labelH : 0) + p.size / 2;
+  /// A standing tree's height.
+  double get treeHeight =>
+      (inReach ? 50.0 : (home ? 44.0 : 36.0)) *
+      scale.clamp(0.45, 1.5) *
+      (0.15 + 0.85 * _grown);
+
+  /// Distance from the widget's top to the pin circle's centre, or to the
+  /// standing tree's foot.
+  double get anchorFromTop =>
+      (hasLabel ? _labelH : 0) +
+      (standing ? treeHeight * (1 - _StandingTreePainter.foot) : size / 2);
 
   @override
   Widget build(BuildContext context) {
@@ -520,10 +781,23 @@ class _MapPin extends StatelessWidget {
         Stack(
           clipBehavior: Clip.none,
           children: [
-            _circle(color),
+            if (standing)
+              SizedBox(
+                width: treeHeight * 0.9,
+                height: treeHeight,
+                child: CustomPaint(
+                  painter: _StandingTreePainter(
+                    crown: color,
+                    lit: level == 3,
+                    highlight: inReach,
+                  ),
+                ),
+              )
+            else
+              _circle(color),
             if (home)
               Positioned(
-                right: -5,
+                right: standing ? treeHeight * 0.05 : -5,
                 top: -5,
                 child: Container(
                   width: 16,
@@ -545,7 +819,10 @@ class _MapPin extends StatelessWidget {
       ],
     );
 
-    final visible = Opacity(opacity: dimmed ? 0.35 : 1, child: pin);
+    final visible = Opacity(
+      opacity: (dimmed ? 0.35 : 1) * appear.clamp(0.0, 1.0),
+      child: pin,
+    );
     if (!inReach) {
       // Out of reach: visible, but not clickable.
       return IgnorePointer(child: visible);
@@ -657,19 +934,22 @@ class _MapLabel extends StatelessWidget {
   }
 }
 
-/// Overlay on the map: the city boundary and, zoomed out, tree dots.
+/// Overlay on the (flat, then tilted) ground: the city boundary and, zoomed
+/// out, tree dots, in flat map pixels.
 class _GroundPainter extends CustomPainter {
   _GroundPainter({required this.camera, required this.dots});
 
   final _Camera camera;
-  final List<(Offset, Color)> dots;
+
+  /// Position, colour and opacity (fading out as its tree grows).
+  final List<(Offset, Color, double)> dots;
 
   @override
   void paint(Canvas canvas, Size size) {
     // Munich's city limits.
     final city = Path();
     for (var i = 0; i < munichOutline.length; i++) {
-      final s = camera.latLon(munichOutline[i].lat, munichOutline[i].lon);
+      final s = camera.flatLatLon(munichOutline[i].lat, munichOutline[i].lon);
       i == 0 ? city.moveTo(s.dx, s.dy) : city.lineTo(s.dx, s.dy);
     }
     city.close();
@@ -684,15 +964,113 @@ class _GroundPainter extends CustomPainter {
 
     // Zoomed-out tree dots.
     final p = Paint();
-    final ring = Paint()..color = Colors.white;
+    final ring = Paint();
     final r = (3.2 - camera.mpp / 15).clamp(1.6, 3.2);
-    for (final (o, color) in dots) {
+    for (final (o, color, opacity) in dots) {
+      ring.color = Colors.white.withValues(alpha: opacity);
       canvas.drawCircle(o, r + 0.8, ring);
-      p.color = color;
+      p.color = color.withValues(alpha: color.a * opacity);
       canvas.drawCircle(o, r, p);
     }
   }
 
   @override
   bool shouldRepaint(covariant _GroundPainter old) => true;
+}
+
+/// A little low-poly tree standing on the tilted map: a shadow on the
+/// ground, a trunk and a faceted crown in the tree's activity colour (lit
+/// up in gold, outlined in white when you can open it).
+class _StandingTreePainter extends CustomPainter {
+  _StandingTreePainter({
+    required this.crown,
+    required this.lit,
+    required this.highlight,
+  });
+
+  final Color crown;
+  final bool lit;
+  final bool highlight;
+
+  /// Where the foot is, as a share of the height from the bottom.
+  static const foot = 0.08;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final footY = h * (1 - foot);
+    final cx = w / 2;
+
+    // Shadow on the ground, falling a little to the right
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(cx + w * 0.08, footY),
+        width: w * 0.8,
+        height: h * 0.14,
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+    // Trunk
+    final trunk = Path()
+      ..moveTo(cx - w * 0.07, footY)
+      ..lineTo(cx - w * 0.045, h * 0.5)
+      ..lineTo(cx + w * 0.045, h * 0.5)
+      ..lineTo(cx + w * 0.07, footY)
+      ..close();
+    canvas.drawPath(trunk, Paint()..color = const Color(0xFF7A5232));
+
+    // Crown: a faceted gem, lighter on the sunny left
+    final c = Offset(cx, h * 0.36);
+    final rx = w * 0.46, ry = h * 0.34;
+    final rim = [
+      for (var i = 0; i < 7; i++)
+        c +
+            Offset(
+              rx * math.cos(-math.pi / 2 + i * (2 * math.pi) / 7),
+              ry * math.sin(-math.pi / 2 + i * (2 * math.pi) / 7),
+            ),
+    ];
+    if (lit) {
+      canvas.drawCircle(
+        c,
+        rx * 1.15,
+        Paint()
+          ..color = RatschColors.gold.withValues(alpha: 0.45)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+    }
+    final hub = c + Offset(-rx * 0.15, -ry * 0.15);
+    final hsl = HSLColor.fromColor(crown);
+    for (var i = 0; i < rim.length; i++) {
+      final a = rim[i], b = rim[(i + 1) % rim.length];
+      // Faces towards the upper left catch the light
+      final mid = (a + b) / 2 - c;
+      final light = (-mid.dx / rx - mid.dy / ry) * 0.5;
+      final face = hsl
+          .withLightness((hsl.lightness + light * 0.16).clamp(0.08, 0.92))
+          .toColor();
+      canvas.drawPath(
+        Path()
+          ..moveTo(hub.dx, hub.dy)
+          ..lineTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy)
+          ..close(),
+        Paint()..color = face,
+      );
+    }
+    if (highlight) {
+      canvas.drawPath(
+        Path()..addPolygon(rim, true),
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StandingTreePainter old) =>
+      old.crown != crown || old.lit != lit || old.highlight != highlight;
 }

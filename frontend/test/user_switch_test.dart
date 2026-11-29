@@ -13,79 +13,83 @@ import 'package:http/testing.dart';
 
 /// A small fake backend: admin and alice both adopted tree 5; admin wrote
 /// 4 messages there, which alice hasn't read yet.
-http.Client fakeBackend(List<String> log, {Future<void>? delayAdminWall}) => MockClient((req) async {
-  final who = switch (req.headers['Authorization']) {
-    'Bearer t-admin' => 'admin',
-    'Bearer t-alice' => 'alice',
-    _ => null,
-  };
-  log.add('$who ${req.method} ${req.url.path}');
-  Map<String, dynamic> user(String name, int id) => {
-    'id': id,
-    'username': name,
-    'adopted_tree_id': 5,
-  };
-  switch (req.url.path) {
-    case '/auth/login':
-      final name = (jsonDecode(req.body) as Map)['username'] as String;
-      return http.Response(
-        jsonEncode({
-          'token': 't-$name',
-          'user': user(name, name == 'admin' ? 1 : 2),
-        }),
-        200,
-      );
-    case '/trees/5':
-      return http.Response(
-        jsonEncode({'id': 5, 'latitude': 48.1, 'longitude': 11.5}),
-        200,
-      );
-    case '/trees/5/messages':
-      if (who == 'admin') await delayAdminWall;
-      return http.Response(
-        jsonEncode([
-          for (var i = 4; i > 0; i--)
-            {
-              'id': i,
-              'tree_id': 5,
-              'author_id': 1,
-              'author_username': 'admin',
-              'recipient_id': 2, // for alice
-              'recipient_username': 'alice',
-              'content': 'Hi $i',
-              'created_at': '2026-11-28T16:5$i:00Z',
-            },
-        ]),
-        200,
-      );
-    case '/trees/5/gifts':
-      return http.Response(
-        jsonEncode([
-          {
-            'id': 1,
-            'tree_id': 5,
-            'tier': 'words',
-            'note': 'Servus!',
-            'author_username': 'admin',
-            'anonymous': false,
-            'mine': who == 'admin',
-            'pinned': true,
-            'read': false,
-            'has_photo': false,
-            'created_at': '2026-11-28T10:00:00Z',
-            'claim': null,
-          },
-        ]),
-        200,
-      );
-    case '/notifications/unread-count':
-      return http.Response(
-        jsonEncode({'unread_count': who == 'alice' ? 4 : 0, 'unread_personal_count': who == 'alice' ? 4 : 0}),
-        200,
-      );
-  }
-  return http.Response(jsonEncode([]), 200);
-});
+http.Client fakeBackend(List<String> log, {Future<void>? delayAdminWall}) =>
+    MockClient((req) async {
+      final who = switch (req.headers['Authorization']) {
+        'Bearer t-admin' => 'admin',
+        'Bearer t-alice' => 'alice',
+        _ => null,
+      };
+      log.add('$who ${req.method} ${req.url.path}');
+      Map<String, dynamic> user(String name, int id) => {
+        'id': id,
+        'username': name,
+        'adopted_tree_id': 5,
+      };
+      switch (req.url.path) {
+        case '/auth/login':
+          final name = (jsonDecode(req.body) as Map)['username'] as String;
+          return http.Response(
+            jsonEncode({
+              'token': 't-$name',
+              'user': user(name, name == 'admin' ? 1 : 2),
+            }),
+            200,
+          );
+        case '/trees/5':
+          return http.Response(
+            jsonEncode({'id': 5, 'latitude': 48.1, 'longitude': 11.5}),
+            200,
+          );
+        case '/trees/5/messages':
+          if (who == 'admin') await delayAdminWall;
+          return http.Response(
+            jsonEncode([
+              for (var i = 4; i > 0; i--)
+                {
+                  'id': i,
+                  'tree_id': 5,
+                  'author_id': 1,
+                  'author_username': 'admin',
+                  'recipient_id': 2, // for alice
+                  'recipient_username': 'alice',
+                  'content': 'Hi $i',
+                  'created_at': '2026-11-28T16:5$i:00Z',
+                },
+            ]),
+            200,
+          );
+        case '/trees/5/gifts':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'tree_id': 5,
+                'tier': 'words',
+                'note': 'Servus!',
+                'author_username': 'admin',
+                'anonymous': false,
+                'mine': who == 'admin',
+                'pinned': true,
+                'read': false,
+                'has_photo': false,
+                'created_at': '2026-11-28T10:00:00Z',
+                'claim': null,
+              },
+            ]),
+            200,
+          );
+        case '/notifications/unread-count':
+          return http.Response(
+            jsonEncode({
+              'unread_count': who == 'alice' ? 4 : 0,
+              'unread_personal_count': who == 'alice' ? 4 : 0,
+            }),
+            200,
+          );
+      }
+      return http.Response(jsonEncode([]), 200);
+    });
 
 void main() {
   test(

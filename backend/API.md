@@ -315,6 +315,25 @@ Delete a tree. Only the tree's owner or an admin can do this. Imported trees hav
 
 ---
 
+## Being at the tree
+
+Some things only work while you stand next to the tree, within **35 m**
+(`presence.py`). The app sends where you are with those requests: `lat` and
+`lon` in the JSON body, or as query parameters for `GET`.
+
+| Request | Away from the tree |
+|---|---|
+| `POST /trees/<id>/messages` (leave a message) | `403` "Walk to the tree (within 35 m) to …" |
+| `GET /trees/<id>/messages` | The messages waiting for you come with `"content": null, "locked": true`; the ones you wrote are unchanged |
+| `POST /messages/<id>/read` | `403` |
+| `POST /trees/<id>/gifts` (any gift, also notes) | `403` |
+| `POST /gifts/<id>/read` (read a note) | `403` |
+| `POST /gifts/<id>/claim` (take a gift) | `403` |
+
+A missing or invalid position counts as away. The position comes from the
+phone, so this checks what the app reports. Trees without a known location
+(none in the real data) aren't checked.
+
 ## Errors
 
 | Status | Meaning                                      |

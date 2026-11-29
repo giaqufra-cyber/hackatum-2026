@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/data/api.dart';
 import 'package:frontend/data/data_trees.dart';
+import 'package:frontend/data/geo.dart';
 import 'package:frontend/data/models.dart';
 import 'package:frontend/data/store.dart';
 import 'package:http/http.dart' as http;
@@ -100,6 +101,7 @@ void main() {
     final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
     await store.syncAdoption(5);
     final t = store.tree('T-5');
+    store.moveUser(LatLon(t.lat, t.lon)); // gifts are hung and taken there
     expect(t.hasPartner, isTrue);
     expect(store.hasRemoteGifts(t), isTrue);
 
@@ -118,6 +120,8 @@ void main() {
       'anonymous': false,
       'item': 'brezn',
       'shop_id': 's1',
+      'lat': t.lat, // where you hung it: at the tree
+      'lon': t.lon,
     });
     expect(gift.backendId, 7);
     expect(gift.author, store.me);
@@ -165,6 +169,8 @@ void main() {
     await store.syncAdoption(5);
     await store.loadGifts('T-5');
     final g = store.hangingFor('T-5').single;
+    final at = store.tree('T-5');
+    store.moveUser(LatLon(at.lat, at.lon)); // taking needs you at the tree
     await expectLater(
       store.take(g.id),
       throwsA(

@@ -102,7 +102,6 @@ class ProfileCard extends StatelessWidget {
                       : Avatar(
                           name,
                           size: 58,
-                          profilePicturePath: user.profilePicturePath,
                           backgroundColor: RatschColors.leaf,
                         ),
                 ),

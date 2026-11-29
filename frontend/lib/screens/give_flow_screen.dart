@@ -73,14 +73,16 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
     super.dispose();
   }
 
-  bool get _detailsValid => switch (_tier) {
-    GiftTier.words => _note.text.trim().isNotEmpty,
-    GiftTier.time =>
-      _atTree && (_timeMode == _TimeMode.care ? _photo : _report != null),
-    GiftTier.thing =>
-      _shopId != null && _item != null && _note.text.trim().isNotEmpty,
-    null => false,
-  };
+  /// Anything is only hung standing at the tree ([_atTree]).
+  bool get _detailsValid =>
+      _atTree &&
+      switch (_tier) {
+        GiftTier.words => _note.text.trim().isNotEmpty,
+        GiftTier.time => _timeMode == _TimeMode.care ? _photo : _report != null,
+        GiftTier.thing =>
+          _shopId != null && _item != null && _note.text.trim().isNotEmpty,
+        null => false,
+      };
 
   void _pickTier(GiftTier tier, RatschTree t, RatschStore store) {
     setState(() {
@@ -223,7 +225,18 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
 
   // Step 1 -------------------------------------------------------------------
 
-  List<Widget> _details(RatschTree t, RatschStore store) => switch (_tier!) {
+  List<Widget> _details(RatschTree t, RatschStore store) => [
+    // Hanging anything needs you at the tree
+    ProximityGate(
+      treeName: t.name,
+      treeLocation: LatLon(t.lat, t.lon),
+      onChanged: (inside) => setState(() => _atTree = inside),
+    ),
+    const SizedBox(height: 12),
+    ..._detailsFor(t, store),
+  ];
+
+  List<Widget> _detailsFor(RatschTree t, RatschStore store) => switch (_tier!) {
     GiftTier.words => [
       _heading(GiftTier.words, 'A few words for the next visitor'),
       _noteField('Dear neighbour …', required: true),
@@ -262,12 +275,6 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
         ],
         selected: {_timeMode},
         onSelectionChanged: (s) => setState(() => _timeMode = s.first),
-      ),
-      const SizedBox(height: 12),
-      ProximityGate(
-        treeName: t.name,
-        treeLocation: LatLon(t.lat, t.lon),
-        onChanged: (inside) => setState(() => _atTree = inside),
       ),
       const SizedBox(height: 12),
       if (_timeMode == _TimeMode.care) ...[
