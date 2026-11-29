@@ -89,7 +89,7 @@ class _NavButton extends StatelessWidget {
           Text(
             item.label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 13.5,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected ? RatschColors.ink : RatschColors.muted,
             ),

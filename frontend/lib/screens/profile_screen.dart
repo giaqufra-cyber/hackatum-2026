@@ -166,7 +166,7 @@ class ProfileCard extends StatelessWidget {
                       Text(
                         'MY TREE',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w700,
                           color: RatschColors.muted,
                           letterSpacing: 0.6,
@@ -257,7 +257,7 @@ class _Badge extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 13.5,
           fontWeight: FontWeight.w700,
           color: highlight ? RatschColors.ink : Colors.white,
         ),
@@ -290,7 +290,7 @@ class _Stat extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: RatschColors.muted),
+            style: TextStyle(fontSize: 14, color: RatschColors.muted),
           ),
         ],
       ),

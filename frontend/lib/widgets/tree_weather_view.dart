@@ -205,7 +205,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
                 child: Text(
                   'Weather: Open-Meteo',
                   style: TextStyle(
-                    fontSize: 9,
+                    fontSize: 11,
                     color: w?.isDay == false
                         ? Colors.white70
                         : const Color(0xFF6E7869),
@@ -361,7 +361,7 @@ class _Chip extends StatelessWidget {
                 Text(
                   text,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: RatschColors.ink,
                   ),

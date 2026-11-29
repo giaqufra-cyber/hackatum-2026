@@ -72,7 +72,7 @@ class CommunityRow extends StatelessWidget {
                 _summary(members, count),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: RatschColors.ink),
+                style: TextStyle(fontSize: 14.5, color: RatschColors.ink),
               ),
             ),
             Icon(Icons.chevron_right, size: 18, color: RatschColors.muted),
@@ -159,7 +159,7 @@ class _CommunitySheet extends StatelessWidget {
                 : '${members.length} '
                       '${members.length == 1 ? 'person has' : 'people have'} '
                       'adopted ${tree.name}',
-            style: TextStyle(fontSize: 12.5, color: RatschColors.muted),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
           ),
           const SizedBox(height: 12),
           if (members == null)
@@ -180,22 +180,24 @@ class _CommunitySheet extends StatelessWidget {
             for (final m in members)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                // Compact rows, so more people fit
-                dense: true,
-                visualDensity: const VisualDensity(vertical: -4),
-                minVerticalPadding: 2,
-                horizontalTitleGap: 10,
-                leading: Avatar(m.name, size: 30),
+                // Compact rows, so more people fit, but easy to read
+                visualDensity: const VisualDensity(vertical: -2),
+                minVerticalPadding: 6,
+                horizontalTitleGap: 12,
+                leading: Avatar(m.name, size: 36),
                 title: Text(
                   m.name,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 subtitle: m.since == null
                     ? null
                     : Text(
                         'Since ${_date(m.since!)}',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           color: RatschColors.muted,
                         ),
                       ),

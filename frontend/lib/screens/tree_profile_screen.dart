@@ -264,22 +264,23 @@ class TreeProfileScreen extends StatelessWidget {
                                         color: RatschColors.forest,
                                       ),
                                     ),
-                                    IconButton(
-                                      tooltip: personalUnread > 0
-                                          ? '$personalUnread unread personal messages'
-                                          : adopted
-                                          ? 'Messages at ${t.name}'
-                                          : 'Message wall',
-                                      onPressed: () => _openWall(context),
-                                      icon: Badge.count(
-                                        count: personalUnread,
-                                        isLabelVisible: personalUnread > 0,
-                                        child: Icon(
-                                          Icons.forum_outlined,
-                                          color: RatschColors.forest,
+                                    // Messages are between the tree's
+                                    // adopters: only on your own tree
+                                    if (adopted)
+                                      IconButton(
+                                        tooltip: personalUnread > 0
+                                            ? '$personalUnread unread personal messages'
+                                            : 'Messages at ${t.name}',
+                                        onPressed: () => _openWall(context),
+                                        icon: Badge.count(
+                                          count: personalUnread,
+                                          isLabelVisible: personalUnread > 0,
+                                          child: Icon(
+                                            Icons.forum_outlined,
+                                            color: RatschColors.forest,
+                                          ),
                                         ),
                                       ),
-                                    ),
                                     IconButton(
                                       tooltip: adopted
                                           ? 'Leave ${t.name}'
@@ -303,7 +304,7 @@ class TreeProfileScreen extends StatelessWidget {
                                   '${t.species} · ~${t.ageYears} years · ${t.heightM} m · '
                                   '${t.place ?? t.district}',
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     color: RatschColors.muted,
                                   ),
                                 ),
@@ -325,21 +326,39 @@ class TreeProfileScreen extends StatelessWidget {
                                     onTap: here ? () => _take(context) : null,
                                   ),
                                 ],
-                                if (!here) ...[
-                                  const SizedBox(height: 10),
-                                  _WalkThere(tree: t),
-                                ],
                                 const SizedBox(height: 10),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton(
-                                    onPressed: here
-                                        ? () => _give(context)
-                                        : null,
-                                    style: pillButton(),
-                                    child: const Text('Hang something'),
-                                  ),
+                                // Away from the tree: "Walk there" next to it
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: FilledButton(
+                                        onPressed: here
+                                            ? () => _give(context)
+                                            : null,
+                                        style: pillButton(),
+                                        child: const Text('Hang something'),
+                                      ),
+                                    ),
+                                    if (!here) ...[
+                                      const SizedBox(width: 8),
+                                      Expanded(child: _WalkThere(tree: t)),
+                                    ],
+                                  ],
                                 ),
+                                if (!here) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '${formatDistance(store.distanceToM(t))} '
+                                    'away · be within '
+                                    '${RatschStore.reachM.round()} m to hang, '
+                                    'take or read messages.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: RatschColors.muted,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -527,7 +546,7 @@ class _IntroductionState extends State<_Introduction> {
           maxLines: _expanded ? null : 3,
           overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15.5,
             height: 1.4,
             fontStyle: FontStyle.italic,
             color: RatschColors.ink,
@@ -575,7 +594,7 @@ class MyTreeScreen extends StatelessWidget {
                   Text(
                     'Open a tree on the map and tap the heart to make it yours.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: RatschColors.muted),
+                    style: TextStyle(fontSize: 14, color: RatschColors.muted),
                   ),
                   const SizedBox(height: 18),
                   FilledButton.icon(
@@ -683,7 +702,7 @@ class _HangingStripState extends State<_HangingStrip> {
       children: [
         Text(
           'Hanging on ${tree.name}',
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
         // Horizontally scrollable; mouse/trackpad drag enabled too, since the
@@ -756,8 +775,8 @@ class _HangingStripState extends State<_HangingStrip> {
   }
 }
 
-/// Away from the tree: how far it is, and (for the demo) a button that walks
-/// you there; hanging, taking and reading messages need you at the tree.
+/// Away from the tree: walks you there (debug, smoothly; see
+/// [RatschStore.walkToTree]).
 class _WalkThere extends StatelessWidget {
   const _WalkThere({required this.tree});
   final RatschTree tree;
@@ -766,38 +785,25 @@ class _WalkThere extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = RatschScope.of(context);
     final walking = store.walking;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-      decoration: BoxDecoration(
-        color: RatschColors.soft(RatschColors.mint),
-        borderRadius: BorderRadius.circular(14),
+    return OutlinedButton.icon(
+      onPressed: walking ? null : () => store.walkToTree(tree),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: RatschColors.forest,
+        minimumSize: const Size(0, 48),
+        side: BorderSide(color: RatschColors.forest),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
       ),
-      child: Row(
-        children: [
-          Icon(Icons.near_me_outlined, size: 18, color: RatschColors.forest),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${formatDistance(store.distanceToM(tree))} away · be within '
-              '${RatschStore.reachM.round()} m to hang, take or read',
-              style: TextStyle(fontSize: 12, color: RatschColors.ink),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: walking ? null : () => store.walkToTree(tree),
-            style: TextButton.styleFrom(
-              foregroundColor: RatschColors.forest,
-              visualDensity: VisualDensity.compact,
-            ),
-            icon: walking
-                ? const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.directions_walk, size: 18),
-            label: Text(walking ? 'Walking…' : 'Walk there'),
-          ),
-        ],
+      icon: walking
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.directions_walk, size: 18),
+      label: Text(
+        walking ? 'Walking…' : 'Walk there',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

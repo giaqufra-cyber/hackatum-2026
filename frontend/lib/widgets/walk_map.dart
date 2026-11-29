@@ -209,7 +209,8 @@ class _Camera {
 /// * Drag / pinch / mouse wheel / double-tap to move around (limited to the Munich area).
 /// * Tilted ([WalkMapController.tilted]): the ground leans back in
 ///   perspective and the trees near you stand on it as little 3D trees.
-/// * Only trees within [RatschStore.reachM] of you can be tapped.
+/// * Tap a tree to open it; within [RatschStore.reachM] of you it says
+///   "tap to open" (there you can also hang, take and read).
 /// * Your position follows the phone GPS. For debugging, long-press the map
 ///   to teleport there (until `RatschStore.resumeGps`).
 class WalkMap extends StatefulWidget {
@@ -784,7 +785,7 @@ class _MapPin extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: inReach ? Colors.white : RatschColors.ink,
-                    fontSize: 10,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -836,10 +837,8 @@ class _MapPin extends StatelessWidget {
       opacity: (dimmed ? 0.35 : 1) * appear.clamp(0.0, 1.0),
       child: pin,
     );
-    if (!inReach) {
-      // Out of reach: visible, but not clickable.
-      return IgnorePointer(child: visible);
-    }
+    // Not until it has grown in (zooming), so faint ones don't catch taps
+    if (appear < 1) return IgnorePointer(child: visible);
     return Semantics(
       button: true,
       label: 'Open ${tree.title}',
@@ -932,7 +931,7 @@ class _MapLabel extends StatelessWidget {
           Text(
             text,
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 12.5,
               fontWeight: FontWeight.w700,
               color: RatschColors.ink,
             ),

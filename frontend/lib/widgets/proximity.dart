@@ -112,7 +112,7 @@ class _ProximityGateState extends State<ProximityGate> {
                   distance.isFinite
                       ? '$source: ${formatDistance(distance)} away · needs ≤ ${radius.round()} m'
                       : 'Needs you within ${radius.round()} m',
-                  style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 14, color: RatschColors.muted),
                 ),
               ],
             ),

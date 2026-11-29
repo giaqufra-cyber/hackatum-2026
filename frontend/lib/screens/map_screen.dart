@@ -102,7 +102,8 @@ class _MapScreenState extends State<MapScreen>
     _map.jumpTo(LatLon(t.lat, t.lon), metersPerPixel: 0.9);
   }
 
-  /// Only called for trees in reach (the map and preview enforce it).
+  /// Opens a tree's page. Away from it, the page shows it but what needs you
+  /// there (hanging, taking, reading) waits, with a "Walk there" button.
   void _open(RatschTree t) {
     widget.onSelect(t.id);
     widget.onOpenTree(t.id);
@@ -245,7 +246,7 @@ class _TreePreview extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: inReach ? onOpen : onShow,
+        onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -274,50 +275,45 @@ class _TreePreview extends StatelessWidget {
                       children: [
                         Text(
                           inReach
-                              ? "You're at this Ratsch-Baum"
-                              : 'Your nearest Ratsch-Baum',
+                              ? "You're at this Tree"
+                              : 'Your nearest Tree',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 13.5,
                             color: RatschColors.muted,
                           ),
                         ),
                         Text(
                           tree.title,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 17,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         Text(
                           '${formatDistance(dist)} · ${walkMinutes(dist)} min walk · ${tree.label}',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 13.5,
                             color: RatschColors.muted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  if (inReach)
-                    FilledButton(
-                      onPressed: onOpen,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: RatschColors.forest,
-                        shape: const StadiumBorder(),
-                      ),
-                      child: const Text('Open'),
-                    )
-                  else
-                    OutlinedButton.icon(
+                  if (!inReach)
+                    IconButton(
                       onPressed: onShow,
-                      icon: const Icon(Icons.near_me, size: 16),
-                      label: const Text('Show'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: RatschColors.forest,
-                        shape: const StadiumBorder(),
-                        side: BorderSide(color: RatschColors.line),
-                      ),
+                      tooltip: 'Show on the map',
+                      color: RatschColors.forest,
+                      icon: const Icon(Icons.near_me, size: 20),
                     ),
+                  FilledButton(
+                    onPressed: onOpen,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: RatschColors.forest,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('Open'),
+                  ),
                 ],
               ),
               if (inReach && store.newWallCount(tree.id) > 0) ...[
@@ -335,7 +331,7 @@ class _TreePreview extends StatelessWidget {
                       '${store.newWallCount(tree.id) == 1 ? 'message' : 'messages'} '
                       'on ${tree.name}\'s wall',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: RatschColors.forest,
                       ),
@@ -348,18 +344,18 @@ class _TreePreview extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.lock_outline,
+                      Icons.directions_walk,
                       size: 14,
-                      color: RatschColors.warn,
+                      color: RatschColors.muted,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Walk within ${RatschStore.reachM.round()} m to open it. ',
-                        //'Debug: hold the map to teleport there.',
+                        'Within ${RatschStore.reachM.round()} m you can hang, '
+                        'take and read messages there.',
                         style: TextStyle(
-                          fontSize: 11.5,
-                          color: RatschColors.warn,
+                          fontSize: 14,
+                          color: RatschColors.muted,
                         ),
                       ),
                     ),

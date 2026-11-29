@@ -348,7 +348,7 @@ class TreeChatQuestion extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         height: 1.3,
                         color: RatschColors.ink,
                       ),
@@ -487,7 +487,7 @@ class _TreeChatInputState extends State<TreeChatInput>
                 ),
                 child: Text(
                   chat.error!,
-                  style: TextStyle(fontSize: 12, color: RatschColors.warn),
+                  style: TextStyle(fontSize: 14, color: RatschColors.warn),
                 ),
               ),
             ),
@@ -593,7 +593,7 @@ class SpeechBubble extends StatelessWidget {
                         text!,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           height: 1.3,
                           fontWeight: FontWeight.w500,
                           color: RatschColors.ink,

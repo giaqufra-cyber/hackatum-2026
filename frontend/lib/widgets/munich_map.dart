@@ -196,7 +196,7 @@ class MunichMapPainter extends CustomPainter {
             text: '${idx.length}',
             style: TextStyle(
               color: Colors.white,
-              fontSize: 8.5 / zoom,
+              fontSize: 10 / zoom,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -257,7 +257,7 @@ class MunichMapPainter extends CustomPainter {
         text: text,
         style: TextStyle(
           color: Colors.white,
-          fontSize: 10 / zoom,
+          fontSize: 12.5 / zoom,
           fontWeight: FontWeight.w700,
         ),
       ),

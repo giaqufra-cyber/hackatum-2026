@@ -327,7 +327,7 @@ customElements.whenDefined('model-viewer').then(function () {
             SizedBox(height: 10),
             Text(
               'Loading 3D scan…',
-              style: TextStyle(fontSize: 12, color: RatschColors.muted),
+              style: TextStyle(fontSize: 14, color: RatschColors.muted),
             ),
           ],
         ),

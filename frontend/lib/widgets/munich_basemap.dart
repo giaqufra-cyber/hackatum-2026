@@ -225,7 +225,7 @@ class MapAttribution extends StatelessWidget {
         color: Colors.white.withValues(alpha: 0.75),
         child: const Text(
           '© OpenStreetMap contributors',
-          style: TextStyle(fontSize: 9, color: Color(0xFF555555)),
+          style: TextStyle(fontSize: 11, color: Color(0xFF555555)),
         ),
       ),
     );

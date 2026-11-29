@@ -91,7 +91,7 @@ class InfoChip extends StatelessWidget {
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w700,
                 color: foreground,
               ),
@@ -194,7 +194,7 @@ class SectionHeader extends StatelessWidget {
               child: Text(
                 action!,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: RatschColors.forest,
                 ),
@@ -370,14 +370,14 @@ class NoteCard extends StatelessWidget {
                           Text(
                             gift.author,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: 14,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
                             '${gift.headline} · ${timeAgo(gift.createdAt, store.now)}',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13.5,
                               color: RatschColors.muted,
                             ),
                           ),
@@ -391,7 +391,7 @@ class NoteCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     gift.note,
-                    style: const TextStyle(fontSize: 13.5, height: 1.4),
+                    style: const TextStyle(fontSize: 14.5, height: 1.4),
                   ),
                 ],
                 if (gift.isCare) ...[
@@ -429,7 +429,7 @@ class _ReviewRow extends StatelessWidget {
                 ? 'Confirmed by ${gift.confirmations} neighbours · +1 bonus ornament'
                 : 'Confirmed by ${gift.confirmations} · bonus at '
                       '${RatschStore.confirmationsForBonus}',
-            style: TextStyle(fontSize: 11, color: RatschColors.muted),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
           ),
         ),
         if (gift.author != 'You' && !gift.reviewedByMe && onReview != null) ...[
@@ -452,7 +452,7 @@ class _ReviewRow extends StatelessWidget {
         ] else if (gift.reviewedByMe)
           Text(
             'Thanks!',
-            style: TextStyle(fontSize: 11, color: RatschColors.forest),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.forest),
           ),
       ],
     );

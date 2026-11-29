@@ -210,7 +210,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
           Text(
             'Payments are mocked for the MVP. Gifts are prepaid when hung; you '
             'hand them out when a valid code is shown.',
-            style: TextStyle(fontSize: 11, color: RatschColors.muted),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
           ),
         ],
       ),
@@ -263,7 +263,7 @@ class _ResultBanner extends StatelessWidget {
                   ok ? 'Redeemed' : 'Not redeemed',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
-                Text(text, style: const TextStyle(fontSize: 12.5)),
+                Text(text, style: const TextStyle(fontSize: 13.5)),
               ],
             ),
           ),
@@ -295,7 +295,7 @@ class _Stat extends StatelessWidget {
             ),
             Text(
               label,
-              style: TextStyle(fontSize: 10.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 13, color: RatschColors.muted),
             ),
           ],
         ),
@@ -344,7 +344,7 @@ class _WeekRow extends StatelessWidget {
                 Text(
                   '${store.tree(gift.treeId).name} · ${timeAgo(gift.createdAt, store.now)}'
                   '${c != null && c.code.isNotEmpty ? ' · ${c.code}' : ''}',
-                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
                 ),
               ],
             ),

@@ -30,7 +30,7 @@ class CityDashboardScreen extends StatelessWidget {
           ),
           Text(
             'Smile KPIs for Munich · last 7 days (partly mock data)',
-            style: TextStyle(fontSize: 12, color: RatschColors.muted),
+            style: TextStyle(fontSize: 14, color: RatschColors.muted),
           ),
           const SizedBox(height: 14),
           GridView.count(
@@ -86,7 +86,7 @@ class CityDashboardScreen extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             'Pitch: reports go straight to the responsible city department.',
-            style: TextStyle(fontSize: 11, color: RatschColors.muted),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
           ),
           const SizedBox(height: 18),
           const SectionHeader(
@@ -110,7 +110,7 @@ class CityDashboardScreen extends StatelessWidget {
                     'of ${_fmt(store.trees.length)} trees have no bakery, café or kiosk '
                     'within 300 m yet — our sales pipeline. ${store.shops.length} '
                     'partner shops in the Maxvorstadt pilot.',
-                    style: const TextStyle(fontSize: 12.5),
+                    style: const TextStyle(fontSize: 13.5),
                   ),
                 ),
               ],
@@ -127,7 +127,7 @@ class CityDashboardScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'Highlighted: trees that already have a partner shop.',
-            style: TextStyle(fontSize: 11, color: RatschColors.muted),
+            style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
           ),
         ],
       ),
@@ -167,7 +167,7 @@ class _Kpi extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
                 ),
               ),
             ],
@@ -206,7 +206,7 @@ class _Bars extends StatelessWidget {
                       child: Text(
                         label,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5),
+                        style: const TextStyle(fontSize: 14),
                       ),
                     ),
                     Expanded(
@@ -235,7 +235,7 @@ class _Bars extends StatelessWidget {
                         '$value',
                         textAlign: TextAlign.right,
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),

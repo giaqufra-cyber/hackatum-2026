@@ -322,7 +322,7 @@ class _ErrorBox extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: TextStyle(color: RatschColors.warn, fontSize: 13),
+              style: TextStyle(color: RatschColors.warn, fontSize: 14),
             ),
           ),
         ],

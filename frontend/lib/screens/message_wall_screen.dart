@@ -122,11 +122,11 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
               ),
             for (final m in members ?? const <TreeMember>[])
               ListTile(
-                dense: true,
-                visualDensity: const VisualDensity(vertical: -4),
-                horizontalTitleGap: 10,
-                leading: Avatar(m.name, size: 30),
-                title: Text(m.name),
+                visualDensity: const VisualDensity(vertical: -2),
+                minVerticalPadding: 6,
+                horizontalTitleGap: 12,
+                leading: Avatar(m.name, size: 36),
+                title: Text(m.name, style: const TextStyle(fontSize: 16)),
                 selected: _recipient?.userId == m.userId,
                 onTap: () => Navigator.pop(ctx, m),
               ),
@@ -362,7 +362,10 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                       'Messages hang here for one person and let go of the '
                       'tree once they are read.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: RatschColors.muted,
+                      ),
                     ),
                   ),
                 ],
@@ -449,7 +452,7 @@ class _WallHeader extends StatelessWidget {
                           'MESSAGE WALL',
                           style: TextStyle(
                             color: Colors.white70,
-                            fontSize: 10,
+                            fontSize: 12.5,
                             letterSpacing: 1,
                             fontWeight: FontWeight.w700,
                           ),
@@ -467,7 +470,7 @@ class _WallHeader extends StatelessWidget {
                           '${tree.place ?? tree.district}',
                           style: const TextStyle(
                             color: Colors.white70,
-                            fontSize: 11,
+                            fontSize: 13.5,
                           ),
                         ),
                       ],
@@ -513,11 +516,11 @@ class _SeedQuestion extends StatelessWidget {
               children: [
                 const Text(
                   "Today's seed question",
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                 ),
                 Text(
                   'What would you tell $treeName after a long day?',
-                  style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 14, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -532,7 +535,7 @@ class _SeedQuestion extends StatelessWidget {
                   backgroundColor: RatschColors.forest,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   textStyle: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -585,11 +588,11 @@ class _Composer extends StatelessWidget {
                   maxLines: 4,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => onSend(),
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 14.5),
                   decoration: InputDecoration(
                     hintText: hint ?? 'Write on the wall…',
                     hintStyle: TextStyle(
-                      fontSize: 13,
+                      fontSize: 14.5,
                       color: RatschColors.muted,
                     ),
                     isDense: true,
@@ -686,7 +689,7 @@ class _ComposerChip extends StatelessWidget {
       side: BorderSide.none,
       shape: const StadiumBorder(),
       labelStyle: TextStyle(
-        fontSize: 11,
+        fontSize: 13.5,
         fontWeight: FontWeight.w700,
         color: fg,
       ),
@@ -712,7 +715,7 @@ class _Notice extends StatelessWidget {
         children: [
           Icon(icon, size: 20, color: RatschColors.forest),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 14.5))),
         ],
       ),
     );
@@ -756,7 +759,7 @@ class _SealedCard extends StatelessWidget {
                       '${post.author} left you a message',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -765,7 +768,7 @@ class _SealedCard extends StatelessWidget {
                       '${here ? 'tap to read, then it lets go' : 'walk to the tree to read it'}',
                       style: const TextStyle(
                         color: Colors.white70,
-                        fontSize: 11,
+                        fontSize: 13.5,
                       ),
                     ),
                   ],
@@ -809,7 +812,7 @@ class _OpenedMessage extends StatelessWidget {
                 ),
                 Text(
                   timeAgo(post.createdAt, now),
-                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -820,11 +823,11 @@ class _OpenedMessage extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(post.text, style: const TextStyle(fontSize: 15, height: 1.4)),
+          Text(post.text, style: const TextStyle(fontSize: 16, height: 1.4)),
           const SizedBox(height: 14),
           Text(
             'Once you close it, it lets go of the tree.',
-            style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+            style: TextStyle(fontSize: 14, color: RatschColors.muted),
           ),
         ],
       ),
@@ -871,14 +874,17 @@ class _MessageCard extends StatelessWidget {
                       'For ${post.recipient ?? 'a neighbour'} · '
                       'waiting to be read',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: RatschColors.ink,
                       ),
                     ),
                     Text(
                       timeAgo(post.createdAt, now),
-                      style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: RatschColors.muted,
+                      ),
                     ),
                   ],
                 ),
@@ -900,7 +906,7 @@ class _MessageCard extends StatelessWidget {
           Text(
             post.text,
             style: TextStyle(
-              fontSize: 13.5,
+              fontSize: 15,
               height: 1.4,
               color: RatschColors.ink,
             ),

@@ -208,7 +208,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   List<Widget> _chooseTier(RatschTree t, RatschStore store) => [
     Text(
       'Everything you do is a gift to ${t.name}. Each one hangs an ornament.',
-      style: TextStyle(fontSize: 13, color: RatschColors.muted),
+      style: TextStyle(fontSize: 14, color: RatschColors.muted),
     ),
     const SizedBox(height: 12),
     for (final tier in GiftTier.values) ...[
@@ -248,12 +248,12 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
           _pinned ? Icons.push_pin : Icons.push_pin_outlined,
           color: RatschColors.forest,
         ),
-        title: const Text('Pin to the tree', style: TextStyle(fontSize: 13.5)),
+        title: const Text('Pin to the tree', style: TextStyle(fontSize: 14.5)),
         subtitle: Text(
           _pinned
               ? 'Stays on the tree for everyone to read.'
               : 'Everyone reads it once, then it is gone for them.',
-          style: const TextStyle(fontSize: 12),
+          style: const TextStyle(fontSize: 14),
         ),
       ),
       _anonymousSwitch(),
@@ -300,12 +300,12 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
         Text(
           'Photos come from the in-app camera only — no gallery uploads. '
           'Neighbours can confirm your photo.',
-          style: TextStyle(fontSize: 11, color: RatschColors.muted),
+          style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
         ),
       ] else ...[
         const Text(
           'One tap — what is wrong near the tree?',
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         GridView.count(
@@ -339,7 +339,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
       _heading(GiftTier.thing, 'Prepay something and hang it on ${t.name}'),
       const Text(
         'Partner shop',
-        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 6),
       for (final s in shops)
@@ -359,7 +359,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
       const SizedBox(height: 8),
       const Text(
         'What do you hang?',
-        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 6),
       Row(
@@ -417,7 +417,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
     contentPadding: EdgeInsets.zero,
     value: _anonymous,
     onChanged: (v) => setState(() => _anonymous = v),
-    title: const Text('Give anonymously', style: TextStyle(fontSize: 13.5)),
+    title: const Text('Give anonymously', style: TextStyle(fontSize: 14.5)),
   );
 
   // Step 2 -------------------------------------------------------------------
@@ -569,7 +569,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
                 gatherings.isEmpty
                     ? "${t.name}'s community can now meet at the tree."
                     : 'First session: ${gatherings.first.title} · ${gatherings.first.when}',
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: 14),
               ),
             ],
           ),
@@ -613,7 +613,7 @@ class _Steps extends StatelessWidget {
               child: Text(
                 '${i + 1}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w800,
                   color: i <= step ? Colors.white : RatschColors.muted,
                 ),
@@ -622,10 +622,7 @@ class _Steps extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               labels[i],
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ],
         ],
@@ -698,7 +695,7 @@ class _TierCard extends StatelessWidget {
                       Text(
                         disabledReason ?? tier.description,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           color: disabled
                               ? RatschColors.warn
                               : RatschColors.muted,
@@ -761,7 +758,7 @@ class _SelectTile extends StatelessWidget {
                       label,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -770,7 +767,7 @@ class _SelectTile extends StatelessWidget {
                         subtitle!,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13.5,
                           color: RatschColors.muted,
                         ),
                       ),
@@ -825,13 +822,13 @@ class _ItemTile extends StatelessWidget {
                 Text(
                   item.label,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
                   item.priceLabel,
-                  style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -858,14 +855,14 @@ class _ReviewLine extends StatelessWidget {
             width: 86,
             child: Text(
               label,
-              style: TextStyle(fontSize: 12.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
             ),
           ),
           Expanded(
             child: Text(
               value,
               style: const TextStyle(
-                fontSize: 13.5,
+                fontSize: 14.5,
                 fontWeight: FontWeight.w600,
               ),
             ),

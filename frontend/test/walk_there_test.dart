@@ -33,7 +33,7 @@ void main() {
     expect(hang().onPressed, isNull);
     expect(find.textContaining('to hang, take or read'), findsOneWidget);
 
-    await tester.tap(find.text('Walk there'));
+    await tester.tap(find.textContaining('Walk there'));
     await tester.pump(const Duration(milliseconds: 300));
     // On the way: neither where you were nor there yet
     final halfway = store.distanceToM(t);
@@ -48,6 +48,6 @@ void main() {
     expect(store.demoOverride, isTrue); // holds until "back to you"
     await tester.pump();
     expect(hang().onPressed, isNotNull);
-    expect(find.text('Walk there'), findsNothing);
+    expect(find.textContaining('Walk there'), findsNothing);
   });
 }

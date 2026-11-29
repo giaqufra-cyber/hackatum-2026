@@ -64,7 +64,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                   ? 'This note is pinned: it stays on the tree.'
                   : 'Now that you read it, it is gone from the tree for you. '
                         'Your neighbours can still find it.',
-              style: TextStyle(fontSize: 11.5, color: RatschColors.muted),
+              style: TextStyle(fontSize: 14, color: RatschColors.muted),
             ),
           ],
         ),
@@ -147,7 +147,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
         Text(
           'Hanging gifts are for the people who adopted this tree. No '
           'questions asked, no proof of need. One per person per week.',
-          style: TextStyle(fontSize: 13, color: RatschColors.muted),
+          style: TextStyle(fontSize: 14, color: RatschColors.muted),
         ),
         const SizedBox(height: 12),
         if (!adopted) ...[
@@ -168,7 +168,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                 const Text(
                   'Only people who adopted this tree can take its gifts and '
                   'read its notes. You can still hang a gift for them!',
-                  style: TextStyle(fontSize: 12.5),
+                  style: TextStyle(fontSize: 13.5),
                 ),
               ],
             ),
@@ -197,7 +197,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
                 Text(
                   'Next one in ${cooldown.inDays > 0 ? '${cooldown.inDays} days' : '${cooldown.inHours} hours'}. '
                   'Leave some for your neighbours — or hang one yourself!',
-                  style: const TextStyle(fontSize: 12.5),
+                  style: const TextStyle(fontSize: 13.5),
                 ),
                 // The backend enforces the limit itself.
                 if (!store.usesRemote)
@@ -266,7 +266,7 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             'You read each note once, then it is gone for you. Your '
             'neighbours still find it until they read it too. Pinned notes '
             'stay.',
-            style: TextStyle(fontSize: 12, color: RatschColors.muted),
+            style: TextStyle(fontSize: 14, color: RatschColors.muted),
           ),
           const SizedBox(height: 8),
           for (final g in notes) ...[
@@ -330,7 +330,7 @@ class _NoteCard extends StatelessWidget {
                     child: Text(
                       gift.author,
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -346,7 +346,7 @@ class _NoteCard extends StatelessWidget {
                     ),
                   Text(
                     timeAgo(gift.createdAt, now),
-                    style: TextStyle(fontSize: 11, color: RatschColors.muted),
+                    style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
                   ),
                 ],
               ),
@@ -375,7 +375,7 @@ class _NoteCard extends StatelessWidget {
                             ? 'Sealed. Adopt this tree to read it.'
                             : 'Tap to read. Then it is gone for you.',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: RatschColors.forest,
                         ),
@@ -401,7 +401,7 @@ class _NoteCard extends StatelessWidget {
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       foregroundColor: RatschColors.forest,
-                      textStyle: const TextStyle(fontSize: 12),
+                      textStyle: const TextStyle(fontSize: 14),
                     ),
                   ),
                 ),
@@ -467,14 +467,14 @@ class _GiftOption extends StatelessWidget {
                       Text(
                         'at ${shop.name} · ${shop.address}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           color: RatschColors.muted,
                         ),
                       ),
                       Text(
                         'Comes with a sealed note',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           color: RatschColors.muted,
                         ),
                       ),
@@ -568,7 +568,7 @@ class _TicketState extends State<_Ticket> {
                     child: Text(
                       '${g.author} left you a ${g.item!.label} at ${widget.treeName}',
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -654,7 +654,7 @@ class _TicketState extends State<_Ticket> {
                     ),
                     Text(
                       widget.shop.address,
-                      style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                      style: TextStyle(fontSize: 14, color: RatschColors.muted),
                     ),
                   ],
                 ),
@@ -692,7 +692,7 @@ class _TicketState extends State<_Ticket> {
               Text(
                 'Hang a ${g.item!.label} (${g.item!.priceLabel}) at '
                 '${widget.shop.name} on ${widget.treeName} for the next person.',
-                style: const TextStyle(fontSize: 12.5),
+                style: const TextStyle(fontSize: 13.5),
               ),
               const SizedBox(height: 10),
               SizedBox(

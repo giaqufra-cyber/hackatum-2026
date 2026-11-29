@@ -98,18 +98,25 @@ void main() {
     });
   });
 
-  testWidgets('Map: trees out of reach cannot be opened', (tester) async {
+  testWidgets('Map: trees out of reach open too, with a way to walk there', (
+    tester,
+  ) async {
     _phone(tester);
     final store = RatschStore(simulateGps: false);
     await tester.pumpWidget(RatschApp(store: store, playActivation: false));
     await tester.pumpAndSettle();
 
-    // The demo starts ~40 m from Stina: visible, but locked.
+    // The demo starts ~40 m from Stina: not in reach, but it can be opened
     expect(store.inReach(store.demoTree), isFalse);
     expect(find.text('Stina the Beech'), findsOneWidget);
-    expect(find.text('Open'), findsNothing);
-    expect(find.text('Show'), findsOneWidget);
-    expect(find.bySemanticsLabel('Open Stina the Beech'), findsNothing);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    // …where what needs you there waits
+    expect(find.textContaining('Walk there'), findsOneWidget);
+    final hang = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Hang something'),
+    );
+    expect(hang.onPressed, isNull);
   });
 
   testWidgets('Map: tapping a tree in reach opens it', (tester) async {

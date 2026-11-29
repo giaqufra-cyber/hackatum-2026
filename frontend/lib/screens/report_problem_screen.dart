@@ -151,7 +151,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                   ),
                   subtitle: Text(
                     'Falling branches, a leaning tree, a trip hazard',
-                    style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                    style: TextStyle(fontSize: 14, color: RatschColors.muted),
                   ),
                 ),
               ),
@@ -172,7 +172,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                         child: Text(
                           'Marked as urgent: the tree care team gets it first. '
                           'If someone is in danger right now, call 112.',
-                          style: TextStyle(fontSize: 13, height: 1.35),
+                          style: TextStyle(fontSize: 14, height: 1.35),
                         ),
                       ),
                     ],
@@ -242,7 +242,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                             '${t.lon.toStringAsFixed(5)} · '
                             'tree ${t.label} in the city’s tree register',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 14,
                               color: RatschColors.muted,
                             ),
                           ),
@@ -265,7 +265,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                 title: const Text('Keep me posted'),
                 subtitle: Text(
                   'Get a notification when the city updates your report',
-                  style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 14, color: RatschColors.muted),
                 ),
               ),
             ],
@@ -280,7 +280,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                 kind == null
                     ? 'Choose what’s wrong to send the report'
                     : 'Goes to $_department, City of Munich',
-                style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                style: TextStyle(fontSize: 14, color: RatschColors.muted),
               ),
               const SizedBox(height: 8),
               SizedBox(
@@ -409,7 +409,7 @@ class _TreeCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '${tree.latin} · tree ${tree.label}',
-                  style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                  style: TextStyle(fontSize: 14, color: RatschColors.muted),
                 ),
               ],
             ),
@@ -445,7 +445,7 @@ class _AddPhoto extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'Add',
-                style: TextStyle(fontSize: 12, color: RatschColors.forest),
+                style: TextStyle(fontSize: 14, color: RatschColors.forest),
               ),
             ],
           ),
@@ -512,14 +512,14 @@ class _Row extends StatelessWidget {
             width: 90,
             child: Text(
               label,
-              style: TextStyle(fontSize: 13, color: RatschColors.muted),
+              style: TextStyle(fontSize: 14, color: RatschColors.muted),
             ),
           ),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
@@ -577,7 +577,7 @@ class _Step extends StatelessWidget {
                   ),
                   Text(
                     detail,
-                    style: TextStyle(fontSize: 12, color: RatschColors.muted),
+                    style: TextStyle(fontSize: 14, color: RatschColors.muted),
                   ),
                 ],
               ),
