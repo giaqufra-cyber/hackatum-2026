@@ -33,8 +33,9 @@ flowchart LR
 | [`app.py`](../app.py) and [`auth.py`](../auth.py) | Startup, request authentication, tree routes, and CLI commands |
 | [`db.py`](../db.py) and [`importer.py`](../importer.py) | Schema, spatial lookup, dataset import, and model paths |
 | [`messages.py`](../messages.py), [`notifications.py`](../notifications.py), and [`gifts.py`](../gifts.py) | Community interactions and recipient or viewer permissions |
+| [`presence.py`](../presence.py) and [`shops.py`](../shops.py) | Reported-location checks and the partner-shop catalogue |
 | [`scripts/stylize.py`](../scripts/stylize.py), [`weather_scene.py`](../weather_scene.py), [`envelopes.py`](../envelopes.py), and [`gift_scene.py`](../gift_scene.py) | Tree geometry and optional scene objects |
-| [`weather.py`](../weather.py), [`tree_chat.py`](../tree_chat.py), and [`tree_memory.py`](../tree_memory.py) | External weather and chat services |
+| [`weather.py`](../weather.py), [`tree_chat.py`](../tree_chat.py), [`tree_memory.py`](../tree_memory.py), and [`tree_profiles.py`](../tree_profiles.py) | Weather, chat, memories, interests, and tree-authored suggestions |
 | [`admin.py`](../admin.py) and [`templates/admin/`](../templates/admin/) | Browser administration |
 
 ## Run locally
@@ -72,6 +73,8 @@ Run these commands from `backend/` with the virtual environment active.
 | `python scripts/import_tree_metadata.py` | Backs up the configured SQLite file and imports age, introductions, and neighborhood labels by tree code. It expects the 1,500-row metadata CSV. |
 | `flask --app app link-models` | Refreshes associations between tree codes and model files. |
 | `flask --app app export-cute --mode summer --detail low` | Writes the selected variant for each tree to `MODELS_DIR/stylized/` unless `--out` is supplied. Repeat `--mode` to select more variants. |
+| `flask --app app suggest-activities` | Checks trees with interest profiles for eligible activity suggestions. `--force` bypasses the usual waiting time. |
+| `flask --app app seed-demo` | Adds demo users and activity. `--reset` removes existing demo users and their content before reseeding. |
 
 The running app uses the configured SQLite file. Check the file and its contents after merging a branch that changes `trees.db`. Git cannot merge individual rows in a binary database file.
 

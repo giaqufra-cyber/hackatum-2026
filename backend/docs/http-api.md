@@ -41,18 +41,23 @@ Tree responses include `id`, `tree_code`, `project_id`, `type`, `notes`, `owner_
 | `weather` | Optional sky overlay. Values are listed under [Weather and chat](#weather-and-chat). Omit for the tree scene without an added sky. |
 | `intensity` | Weather strength, `0.6` by default. Use a number in `0..1`. The scene generator clamps values outside that range. |
 | `time` | `morning`, `day`, `evening`, or `night`. Defaults to `day`. Legacy `night=true` takes effect when `time` is omitted. |
-| `envelopes` | An integer from `0` to `3`. Places that many envelopes on the tree. |
+| `envelopes`, `personal`, `tree` | Counts of cream note, red personal-message, and green tree-post envelopes. Each is a nonnegative integer and their combined total may not exceed 3. |
+| `birds` | Birds are included by default. Pass `false`, `0`, or `no` to omit them. |
 | `gifts` | Up to six comma-separated items, oldest first. Supported values are `brezn`, `coffee`, `water`, and `beer`. |
 
 The response body is binary with MIME type `model/gltf-binary`. Counts and item names are supplied by the caller. The model handler does not use them to read messages or create gifts.
 
 ## Messages and notifications
 
+### Location and access
+
+For trees with known coordinates, the server requires a position within **35 metres** to create or read a personal message, hang a gift, open a community note, claim a thing, or read a tree post. Send numeric `lat` and `lon` in the JSON body for POST requests, or as query parameters for GET requests. Missing, invalid, or distant coordinates cause protected actions to return `403`. The server evaluates the coordinates supplied by the client. Trees without finite coordinates bypass this presence check. [Implementation](../presence.py)
+
 | Method and path | Request and result |
 | --- | --- |
-| `POST /trees/<id>/messages` | Send `{"content":"…","recipient_id":42}`. Author and recipient must be different users who adopted the same tree. Trimmed content must be 1–280 characters. Returns the message with `201`. |
-| `GET /trees/<id>/messages` | Lists the caller’s sent and received messages at this tree, newest first. Optional `after_id` limits results to higher message IDs. |
-| `POST /messages/<id>/read` | Recipient only. Deletes the message and linked notification, returning `204`. |
+| `POST /trees/<id>/messages` | Send `{"content":"…","recipient_id":42,"lat":48.15,"lon":11.57}`. Author and recipient must be different users who adopted the same tree. Trimmed content must be 1–280 characters. Requires proximity. Returns the message with `201`. |
+| `GET /trees/<id>/messages` | Adopters see their sent and received messages, newest first. A non-adopter gets `[]`. For received messages away from the tree, `content` is null and `locked` is true. Supply `lat` and `lon` to reveal them. Optional `after_id` limits results to higher message IDs. |
+| `POST /messages/<id>/read` | Recipient and current adopter, within range. Include `lat` and `lon` in the body. Deletes the message and linked notification, returning `204`. |
 | `DELETE /messages/<id>` | Author or admin. Deletes the message and returns `204`. |
 | `GET /notifications` | Lists the caller’s notifications, newest first. Uses `limit` from 1 to 100 (default 50) and `unread=true\|false` (default false). |
 | `POST /notifications/nearby` | Send `{"tree_id":546,"lat":48.07718,"lon":11.50850}` using a current location fix. Within 35 m of the caller’s current adopted tree, returns up to 20 unseen alerts for that tree, oldest first. Types are `new_message`, `new_note`, and `new_adopter`. Outside that radius or for any other tree, returns `[]`. |
@@ -75,19 +80,20 @@ Notes accept up to 200 characters. All tiers accept `anonymous`, which hides the
 
 | Method and path | Request and result |
 | --- | --- |
-| `POST /trees/<id>/gifts` | Creates a gift and returns it with `201`. |
+| `POST /trees/<id>/gifts` | Creates a gift within range and returns it with `201`. Include `lat` and `lon` in the body. |
 | `GET /trees/<id>/gifts` | Lists gifts for the caller. Unpinned notes the caller already read are omitted. Sealed note text is returned as null. |
-| `POST /gifts/<id>/read` | Opens a `words` note and records a read receipt. An already-read unpinned note returns `404`. |
+| `POST /gifts/<id>/read` | The tree's adopter opens a `words` note within range and records a read receipt. Include `lat` and `lon`. An already-read unpinned note returns `404`. |
 | `PUT /gifts/<id>/pin` | Author or admin. Send `{"pinned":true}` or `{"pinned":false}` for a `words` note. |
 | `GET /me/gifts` | Lists the caller’s gifts. |
 | `GET /me/stats` | Returns `gifts_given`, `care_actions`, and `wall_posts`. `wall_posts` counts authored messages that still exist. |
-| `POST /gifts/<id>/claim` | Takes a `thing` gift and returns a claim with `201`. The code is valid for 30 minutes. An already claimed gift returns `409`, and a claim within the caller’s seven-day cooldown returns `429`. |
+| `POST /gifts/<id>/claim` | A current adopter within range takes a `thing` gift. Include `lat` and `lon`. Returns a claim with `201`. The code is valid for 30 minutes. An active claim returns `409`, and a claim within the caller’s seven-day cooldown returns `429`. |
 | `GET /me/claims` | Lists the caller’s claims, including their codes. |
 | `POST /me/claims/reset` | Demo helper. Moves the caller’s recent claim timestamps back past the cooldown, returning `204`. |
 | `POST /claims/redeem` | Send `code` and `shop_id`. Business outcomes return `200` with `{status, claim}`. Status is `ok`, `unknown`, `wrong_shop`, `already_redeemed`, or `expired`. |
 | `GET /shops/<shop_id>/gifts` | Lists `thing` gifts for a shop, newest first. `days` ranges from 1 to 365 and defaults to 7. |
+| `GET /shops` | Returns the partner-shop catalogue and the items offered by each shop. |
 
-Payment, shop authentication, and proximity enforcement are outside the server’s gift contract. Claim and redemption endpoints use the normal bearer token. The server checks the shop ID on the claim at redemption.
+The server releases expired, unredeemed claims before most gift requests, allowing those gifts to be claimed again. Redemption evaluates expiry directly. Payment and shop authentication are simulated. Claim and redemption use the normal bearer token, and redemption checks the shop ID.
 
 ## Weather and chat
 
@@ -96,6 +102,10 @@ Payment, shop authentication, and proximity enforcement are outside the server�
 | `GET /weather` | Returns weather for central Munich. Fields include `kind`, `intensity`, `temperature_c`, `wind_speed_kmh`, `is_day`, and UTC `observed_at`. Successful results are cached for 10 minutes by default. An upstream failure returns `502` with a JSON error. |
 | `POST /trees/<id>/chat` | The caller must have adopted this tree. Send `messages` with `role` (`user` or `tree`) and `content`, oldest first, with a user message last. Optional `tree_name` and `weather` add context. Returns `{reply, refused}`. The server examines the last 40 entries and caps user messages at 500 characters. |
 | `GET /trees/<id>/memories` | Adopters of the tree and admins only. Returns up to 50 memories from the last 14 days, newest first, with user identity, summary, mood, and timestamp. |
+| `GET /trees/<id>/nudges` | Current adopter only. Returns eligible recent memories of other current adopters that this user has not answered or dismissed. |
+| `POST /nudges/<id>/dismiss` | Dismisses an eligible memory suggestion and returns `204`. |
+| `GET /trees/<id>/posts` | Returns recent tree-authored activity suggestions to adopters. Away from the tree, `content` is null and `locked` is true. Supply `lat` and `lon` to reveal content. |
+| `POST /tree-posts/<id>/read` | Current adopter within range. Send `lat` and `lon` to reveal a tree-authored post and record the reader's receipt. |
 
 Weather kind values are `clear`, `partlyCloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`, and `thunder`. Chat returns `503` when unavailable, including missing or invalid provider credentials.
 

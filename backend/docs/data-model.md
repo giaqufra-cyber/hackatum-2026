@@ -2,7 +2,7 @@
 
 [Backend guide](README.md) · [HTTP API](http-api.md) · [Request flows](request-flows.md)
 
-[`db.py`](../db.py) defines nine tables. Integer primary keys identify app records. `trees.tree_code` is a separate, nullable, unique dataset identifier. Use `trees.id` in HTTP routes and `tree_code` for dataset imports.
+[`db.py`](../db.py) defines thirteen tables. Integer primary keys identify app records. `trees.tree_code` is a separate, nullable, unique dataset identifier. Use `trees.id` in HTTP routes and `tree_code` for dataset imports.
 
 ## Trees, people, and communication
 
@@ -15,6 +15,13 @@ erDiagram
     USERS o|--o{ MESSAGES : receives
     TREES ||--o{ TREE_MEMORIES : remembers
     USERS ||--o| TREE_MEMORIES : shares
+    TREE_MEMORIES ||--o{ NUDGE_RESPONSES : receives
+    USERS ||--o{ NUDGE_RESPONSES : records
+    USERS ||--o{ USER_PROFILES : has
+    TREES ||--o{ USER_PROFILES : learns
+    TREES ||--o{ TREE_POSTS : authors
+    TREE_POSTS ||--o{ TREE_POST_READS : has
+    USERS ||--o{ TREE_POST_READS : records
     TREES ||--o{ NOTIFICATIONS : concerns
     USERS ||--o{ NOTIFICATIONS : receives
     USERS ||--o{ NOTIFICATIONS : triggers
@@ -27,6 +34,10 @@ erDiagram
 | `trees` | `id`, `tree_code`, `project_id`, `type` (botanical name), `notes`, nullable `owner_id → users.id`, `age`, `introduction`, `neighborhood`, measurement fields, JSON `crown_profile`, and `model_path`. |
 | `messages` | `id`, required `tree_id → trees.id`, required `author_id → users.id`, nullable `recipient_id → users.id`, `content` (1–280 characters), `created_at`. New messages always have a recipient. Rows with a null recipient are legacy public messages excluded from the app’s message list. |
 | `tree_memories` | `id`, required `tree_id → trees.id`, unique required `user_id → users.id`, `summary` (up to 60 characters), `mood`, and `created_at`. Each user has at most one memory across all trees. |
+| `nudge_responses` | Required `memory_id → tree_memories.id`, `user_id → users.id`, `action`, and `created_at`. The memory and user pair is unique. |
+| `user_profiles` | Required `tree_id → trees.id`, `user_id → users.id`, `interests`, and `updated_at`. One profile per user and tree. |
+| `tree_posts` | Required `tree_id → trees.id`, `activity`, `content`, and `created_at` for a tree-authored activity suggestion. |
+| `tree_post_reads` | Required `post_id → tree_posts.id`, `user_id → users.id`, and `read_at`. One receipt per post and user. |
 | `notifications` | `id`, required `user_id → users.id` (recipient), `actor_id → users.id`, `tree_id → trees.id`, nullable `message_id → messages.id`, `type`, `is_read`, and `created_at`. The event check requires a message for `new_message` and a null message for `new_adopter`. A recipient and message pair must be unique. |
 
 Tree ownership records who created a tree. Adoption records who looks after it. Many users may adopt one tree, including a tree that has no owner.
@@ -50,7 +61,7 @@ erDiagram
 | `gifts` | `id`, required `tree_id → trees.id`, nullable `author_id → users.id`, `tier`, `anonymous`, `note`, `pinned`, `created_at`, plus optional `item`, `shop_id`, `price_cents`, `care`, `report`, and a `has_photo` flag. The API validates the fields for each tier. |
 | `note_reads` | `id`, required `gift_id → gifts.id`, required `user_id → users.id`, and `read_at`. A unique constraint on `(gift_id, user_id)` permits one read receipt per person and note. |
 | `note_notifications` | `id`, required `gift_id → gifts.id`, required `user_id → users.id`, and `is_read`. There is one nearby alert per new community note and eligible adopter. Its delivery status is independent of the note read receipt. |
-| `claims` | `id`, unique required `gift_id → gifts.id`, nullable `user_id → users.id`, unique `code`, `created_at`, `expires_at`, and nullable `redeemed_at`. The unique gift reference keeps each gift claimable once. |
+| `claims` | `id`, unique required `gift_id → gifts.id`, nullable `user_id → users.id`, unique `code`, `created_at`, `expires_at`, and nullable `redeemed_at`. A gift has at most one current claim. Expired unredeemed claims can be removed so the gift becomes available again. |
 
 `shop_id` is a string from the app catalog. There is no shop table or shop account model. The backend stores a care photo flag, with no photo bytes or storage path in the gift record.
 
@@ -72,7 +83,7 @@ The API derives `adopter_count` from users’ adoption references and `has_model
 - Through the app’s ORM, deleting a tree clears users’ adoption references and removes the tree’s messages, memories, gifts, and notifications. Claims and note reads are removed with their gifts.
 - Deleting a user retains trees they owned, gifts they gave, and claims they took, with those user references cleared. Authored and received messages, memories, note reads, and related notifications are removed.
 - Deleting a message, including when a recipient reads it, removes its linked notification. Marking a notification as read leaves the message intact.
-- The app uses ORM cascades and the schema declares foreign keys. Direct SQLite edits can behave differently depending on foreign-key enforcement. The application’s deletion methods are the reference for behavior.
+- The app enables SQLite foreign-key enforcement for connections. ORM relationships and database foreign keys define cascades. Direct SQLite connections need their own foreign-key setting.
 - Chat memory reads show recent records only. Physical pruning runs for the relevant tree when background memory processing succeeds, with a 30-day cutoff. There is no scheduled purge.
 
 ## Schema upgrades
