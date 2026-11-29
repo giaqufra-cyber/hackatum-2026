@@ -13,7 +13,8 @@ import 'tree_model_view.dart';
 /// Tap the weather chip to preview other weather (demo); the tap after the
 /// last kind returns to the live weather. The season and time chips next to
 /// it cycle through the seasonal and festival looks and the times of day the
-/// same way.
+/// same way. While the new model loads, the old one (and its sky) stays and
+/// the tapped chip spins.
 class TreeWeatherView extends StatefulWidget {
   const TreeWeatherView({
     super.key,
@@ -54,6 +55,12 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
 
   /// Season preview: index into [TreeSeason.values], or null for today's.
   int? _season;
+
+  /// The chip whose model is loading (it spins), or null.
+  _ChipKind? _loading;
+
+  /// The weather of the model on screen, for the sky behind it.
+  Weather? _shownWeather;
 
   static const _fallbackWeather = Weather(
     kind: WeatherKind.clear,
@@ -101,19 +108,32 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
   }
 
   void _cycleWeather() => setState(() {
+    _loadingNext(_ChipKind.weather);
     final next = (_demoKind ?? -1) + 1;
     _demoKind = next >= WeatherKind.values.length ? null : next;
   });
 
   void _cycleSeason() => setState(() {
+    _loadingNext(_ChipKind.season);
     final next = (_season ?? -1) + 1;
     _season = next >= TreeSeason.values.length ? null : next;
   });
 
   void _cycleTime() => setState(() {
+    _loadingNext(_ChipKind.time);
     final next = (_demoTime ?? -1) + 1;
     _demoTime = next >= DayTime.values.length ? null : next;
   });
+
+  /// Keeps the sky of the model on screen until the next one is there.
+  void _loadingNext(_ChipKind chip) {
+    if (_loading == null) _shownWeather = _weather;
+    _loading = chip;
+  }
+
+  void _onShown() {
+    if (_loading != null) setState(() => _loading = null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +143,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
       duration: const Duration(milliseconds: 400),
       margin: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: _sky(w),
+        color: _sky(_loading != null ? _shownWeather : w),
         borderRadius: BorderRadius.circular(24),
       ),
       clipBehavior: Clip.antiAlias,
@@ -131,14 +151,12 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
         fit: StackFit.expand,
         children: [
           // Waits for the weather, so the model is fetched once with the
-          // right sky; another weather (or a demo preview) loads another one.
+          // right sky; another weather (or a demo preview) loads another one
+          // into the same view.
           if (_done || _demo)
             TreeModelView(
-              key: ValueKey(
-                'model-${widget.backendId}-${season?.name}-${w?.kind.name}'
-                '-${w?.time.name}-${widget.envelopes}-${widget.personal}'
-                '-${widget.gifts.join('+')}',
-              ),
+              key: ValueKey('model-${widget.backendId}'),
+              onShown: _onShown,
               backendId: widget.backendId,
               weather: w,
               envelopes: widget.envelopes,
@@ -159,18 +177,21 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
                   icon: _weatherIcon(w),
                   text: _weatherText(w),
                   tooltip: 'Tap to preview other weather',
+                  loading: _loading == _ChipKind.weather,
                   onTap: _cycleWeather,
                 ),
                 _Chip(
                   icon: (season ?? TreeSeason.today()).icon,
                   text: (season ?? TreeSeason.today()).label,
                   tooltip: 'Tap to preview other seasons',
+                  loading: _loading == _ChipKind.season,
                   onTap: _cycleSeason,
                 ),
                 _Chip(
                   icon: _timeIcon((w ?? _fallbackWeather).time),
                   text: _timeLabel((w ?? _fallbackWeather).time),
                   tooltip: 'Tap to preview other times of day',
+                  loading: _loading == _ChipKind.time,
                   onTap: _cycleTime,
                 ),
               ],
@@ -290,19 +311,24 @@ enum TreeSeason {
       };
 }
 
-/// A small white pill on the sky (weather, season, time of day).
+enum _ChipKind { weather, season, time }
+
+/// A small white pill on the sky (weather, season, time of day). Spins
+/// instead of its icon while [loading] its model.
 class _Chip extends StatelessWidget {
   const _Chip({
     required this.icon,
     required this.text,
     required this.tooltip,
     required this.onTap,
+    this.loading = false,
   });
 
   final IconData icon;
   final String text;
   final String tooltip;
   final VoidCallback onTap;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -319,7 +345,18 @@ class _Chip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 15, color: RatschColors.ink),
+                SizedBox.square(
+                  dimension: 15,
+                  child: loading
+                      ? Padding(
+                          padding: const EdgeInsets.all(1.5),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: RatschColors.forest,
+                          ),
+                        )
+                      : Icon(icon, size: 15, color: RatschColors.ink),
+                ),
                 const SizedBox(width: 5),
                 Text(
                   text,

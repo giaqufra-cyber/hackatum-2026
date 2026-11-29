@@ -10,6 +10,10 @@ import '../theme.dart';
 
 /// Web: downloads the model with the auth token, hands it to a
 /// `<model-viewer>` element as a blob URL, and lets you orbit around the tree.
+///
+/// When the weather, season, envelopes or gifts change, the model on screen
+/// stays until the new one is downloaded and loaded into the same element
+/// (the camera stays where it is); [onShown] tells when.
 class TreeModelView extends StatefulWidget {
   const TreeModelView({
     super.key,
@@ -20,6 +24,7 @@ class TreeModelView extends StatefulWidget {
     this.personal = 0,
     this.gifts = const [],
     this.mode,
+    this.onShown,
   });
 
   final int backendId;
@@ -42,6 +47,10 @@ class TreeModelView extends StatefulWidget {
   /// Shown while loading fails (offline, not logged in, …).
   final Widget fallback;
 
+  /// Called once the model for the current settings is on screen, or when it
+  /// can't be shown (offline, …).
+  final VoidCallback? onShown;
+
   @override
   State<TreeModelView> createState() => _TreeModelViewState();
 }
@@ -51,12 +60,40 @@ class _TreeModelViewState extends State<TreeModelView> {
   /// per session.
   static final Map<String, Future<String>> _cache = {};
 
-  late Future<String> _url;
+  /// The blob URL on screen (null until the first model is downloaded).
+  String? _url;
+  bool _failed = false;
+
+  /// Bumped for each model asked for; only the newest one is shown.
+  int _wanted = 0;
+  web.HTMLElement? _viewer;
 
   @override
   void initState() {
     super.initState();
-    _url = _load(
+    _fetch();
+  }
+
+  @override
+  void didUpdateWidget(TreeModelView old) {
+    super.didUpdateWidget(old);
+    if (old.backendId != widget.backendId ||
+        old.weather?.modelKey != widget.weather?.modelKey ||
+        old.envelopes != widget.envelopes ||
+        old.personal != widget.personal ||
+        old.mode != widget.mode ||
+        old.gifts.join('+') != widget.gifts.join('+')) {
+      _fetch();
+    } else if (old.weather?.time != widget.weather?.time) {
+      _viewer?.setAttribute('exposure', _exposure(widget.weather?.time));
+    }
+  }
+
+  /// Downloads (or takes from the cache) the model for the current settings
+  /// and swaps it into the viewer; the one on screen stays meanwhile.
+  void _fetch() {
+    final wanted = ++_wanted;
+    _load(
       context,
       widget.backendId,
       widget.weather,
@@ -64,8 +101,38 @@ class _TreeModelViewState extends State<TreeModelView> {
       widget.personal,
       widget.gifts,
       widget.mode,
-    );
+    ).then((url) {
+      if (!mounted || wanted != _wanted) return;
+      if (url.isEmpty) {
+        if (_url == null) setState(() => _failed = true);
+        _shown(); // keep the one on screen
+        return;
+      }
+      final viewer = _viewer;
+      if (_url != null && viewer != null) {
+        viewer
+          ..setAttribute('exposure', _exposure(widget.weather?.time))
+          ..setAttribute('src', url); // `load` fires when it's on screen
+      }
+      setState(() => _url = url);
+    });
   }
+
+  void _shown() {
+    final onShown = widget.onShown;
+    if (onShown == null) return;
+    // Not while building: the parent may rebuild in it
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) onShown();
+    });
+  }
+
+  /// Darker at night, a little dimmer in the morning and evening.
+  static String _exposure(DayTime? time) => switch (time) {
+    DayTime.night => '0.6',
+    DayTime.morning || DayTime.evening => '0.95',
+    _ => '1.1',
+  };
 
   static Future<String> _load(
     BuildContext context,
@@ -114,71 +181,70 @@ class _TreeModelViewState extends State<TreeModelView> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<String>(
-      future: _url,
-      builder: (context, snap) {
-        if (snap.hasError) return widget.fallback;
-        final url = snap.data;
-        if (url == null) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(color: RatschColors.forest),
-                SizedBox(height: 10),
-                Text(
-                  'Loading 3D scan…',
-                  style: TextStyle(fontSize: 12, color: RatschColors.muted),
-                ),
-              ],
+    if (_failed) return widget.fallback;
+    final url = _url;
+    if (url == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: RatschColors.forest),
+            SizedBox(height: 10),
+            Text(
+              'Loading 3D scan…',
+              style: TextStyle(fontSize: 12, color: RatschColors.muted),
             ),
-          );
-        }
-        return HtmlElementView.fromTagName(
-          key: ValueKey(url),
-          tagName: 'model-viewer',
-          onElementCreated: (Object e) {
-            final el = e as web.HTMLElement;
-            el
-              ..setAttribute('src', url)
-              ..setAttribute('alt', '3D scan of the tree')
-              ..setAttribute('camera-controls', '')
-              // Same camera limits as on Android/iOS: free spin, limited
-              // tilt, no panning.
-              ..setAttribute('min-camera-orbit', 'auto 45deg auto')
-              ..setAttribute('max-camera-orbit', 'auto 95deg auto')
-              // Fixed field of view, so zooming can't narrow it further
-              ..setAttribute('field-of-view', '30deg')
-              ..setAttribute('min-field-of-view', '30deg')
-              ..setAttribute('disable-pan', '')
-              ..setAttribute('auto-rotate', '')
-              // Plays the weather animation (falling rain, drifting clouds, …)
-              ..setAttribute('autoplay', '')
-              ..setAttribute('shadow-intensity', '1')
-              ..setAttribute('exposure', switch (widget.weather?.time) {
-                DayTime.night => '0.6',
-                DayTime.morning || DayTime.evening => '0.95',
-                _ => '1.1',
-              })
-              ..setAttribute('interaction-prompt', 'none');
-            // Once loaded, let the camera get only 15% closer than where it
-            // starts (percentages in min-camera-orbit don't limit the zoom).
-            el.addEventListener(
-              'load',
-              ((web.Event _) {
-                final orbit = (el as JSObject).callMethod<JSObject>(
-                  'getCameraOrbit'.toJS,
-                );
-                final r = (orbit['radius'] as JSNumber).toDartDouble;
-                el.setAttribute('min-camera-orbit', 'auto 45deg ${r * 0.85}m');
-              }).toJS,
-            );
-            el.style
-              ..width = '100%'
-              ..height = '100%'
-              ..backgroundColor = 'transparent';
-          },
+          ],
+        ),
+      );
+    }
+    // One element per tree; other models are swapped into it ([_fetch]).
+    return HtmlElementView.fromTagName(
+      key: ValueKey('viewer-${widget.backendId}'),
+      tagName: 'model-viewer',
+      onElementCreated: (Object e) {
+        final el = e as web.HTMLElement;
+        _viewer = el;
+        el
+          ..setAttribute('src', url)
+          ..setAttribute('alt', '3D scan of the tree')
+          ..setAttribute('camera-controls', '')
+          // Same camera limits as on Android/iOS: free spin, limited
+          // tilt, no panning.
+          ..setAttribute('min-camera-orbit', 'auto 45deg auto')
+          ..setAttribute('max-camera-orbit', 'auto 95deg auto')
+          // Fixed field of view, so zooming can't narrow it further
+          ..setAttribute('field-of-view', '30deg')
+          ..setAttribute('min-field-of-view', '30deg')
+          ..setAttribute('disable-pan', '')
+          ..setAttribute('auto-rotate', '')
+          // Plays the weather animation (falling rain, drifting clouds, …)
+          ..setAttribute('autoplay', '')
+          ..setAttribute('shadow-intensity', '1')
+          ..setAttribute('exposure', _exposure(widget.weather?.time))
+          ..setAttribute('interaction-prompt', 'none');
+        var first = true;
+        el.addEventListener(
+          'load',
+          ((web.Event _) {
+            if (first) {
+              // Let the camera get only 15% closer than where it starts
+              // (percentages in min-camera-orbit don't limit the zoom).
+              first = false;
+              final orbit = (el as JSObject).callMethod<JSObject>(
+                'getCameraOrbit'.toJS,
+              );
+              final r = (orbit['radius'] as JSNumber).toDartDouble;
+              el.setAttribute('min-camera-orbit', 'auto 45deg ${r * 0.85}m');
+            }
+            _shown();
+          }).toJS,
         );
+        el.addEventListener('error', ((web.Event _) => _shown()).toJS);
+        el.style
+          ..width = '100%'
+          ..height = '100%'
+          ..backgroundColor = 'transparent';
       },
     );
   }

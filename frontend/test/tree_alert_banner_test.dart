@@ -12,7 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  testWidgets('opt-in demo movement triggers alerts on the adopted tree', (
+  testWidgets('demo movement triggers alerts on the adopted tree', (
     tester,
   ) async {
     final confirmations = <Object?>[];
@@ -42,10 +42,7 @@ void main() {
         };
       }),
     )..token = 'demo';
-    final store = RatschStore(
-      allowSimulatedAlerts: true,
-      remote: DataTreeStore(api),
-    );
+    final store = RatschStore(remote: DataTreeStore(api));
     await store.syncAdoption(5);
     store.startDemoPosition();
     store.moveUser(const LatLon(48.16, 11.57));

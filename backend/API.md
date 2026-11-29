@@ -221,6 +221,7 @@ Download a stylized tree as a binary glTF model (`.glb`, content type `model/glt
 | `envelopes` | `0` (default) – `3` | Pin that many cream low-poly envelopes to the trunk: unread notes on the tree (for everyone). The app shows 1 for 1–2 unread, 2 for 3–5 and 3 for 6 or more. |
 | `personal` | `0` (default) – `3` | Pin that many **red** envelopes (gold seal, "ONLY FOR YOU" written on the front): unread personal messages for you. Counted like `envelopes`; the red ones get the front spots. `envelopes` + `personal` is at most 3. |
 | `gifts` | up to 6 of `brezn`, `coffee`, `water`, `beer`, comma-separated (oldest first) | Hang low-poly versions of the gifts waiting on the tree from its crown, each on a red string tied inside the leaves (or to a bare winter branch), clear of the crown and swinging gently. The app sends the items of the tree's hanging gifts. |
+| `birds` | `true` (default) / `false` | Now and then a low-poly songbird or two (robin, blue tit, sparrow) flies in, sits on top of the crown for a while, looks around and flies off again, as part of the looping animation. Never in winter (`winter`, `christmas`). |
 
 With `weather`, the file has extra nodes next to the `tree` node and one looping animation named `weather` (48 s); play it with `<model-viewer autoplay>`.
 

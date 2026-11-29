@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'data/auth.dart';
@@ -18,11 +17,7 @@ void main() {
   final auth = AuthStore()..restore();
   // Logged in, the map shows the real trees from the backend (loaded per
   // visible area); as guest it shows the mock trees.
-  final store = RatschStore(
-    remote: DataTreeStore(auth.api),
-    allowSimulatedAlerts:
-        kDebugMode && const bool.fromEnvironment('SIMULATE_TREE_ALERTS'),
-  );
+  final store = RatschStore(remote: DataTreeStore(auth.api));
   connectAuth(auth, store);
   final theme = ThemeController()..restore();
   runApp(

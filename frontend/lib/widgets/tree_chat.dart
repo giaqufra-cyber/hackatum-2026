@@ -10,7 +10,7 @@ import '../theme.dart';
 typedef ChatLine = ({bool fromTree, String text});
 
 /// How opaque the bubbles and the chat field are (the tree shows through).
-const _bubbleOpacity = 0.72;
+const _bubbleOpacity = 0.55;
 
 /// The conversation with one tree (`POST /trees/<id>/chat`). Kept per tree
 /// while the app runs, so it survives closing and reopening the tree.
@@ -327,10 +327,10 @@ class TreeChatQuestion extends StatelessWidget {
                 ? const SizedBox.shrink()
                 : Container(
                     key: ValueKey(text),
-                    constraints: const BoxConstraints(maxWidth: 260),
+                    constraints: const BoxConstraints(maxWidth: 220),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                      horizontal: 11,
+                      vertical: 6,
                     ),
                     // Same see-through white as the speech bubbles, no tail.
                     decoration: BoxDecoration(
@@ -339,16 +339,16 @@ class TreeChatQuestion extends StatelessWidget {
                       ),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: RatschColors.forest.withValues(alpha: 0.35),
-                        width: 1.5,
+                        color: RatschColors.forest.withValues(alpha: 0.2),
+                        width: 1,
                       ),
                     ),
                     child: Text(
                       text,
-                      maxLines: 3,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 12.5,
                         height: 1.3,
                         color: RatschColors.ink,
                       ),
@@ -498,8 +498,8 @@ class _TreeChatInputState extends State<TreeChatInput>
                 color: RatschColors.card.withValues(alpha: _bubbleOpacity),
                 borderRadius: BorderRadius.circular(26),
                 border: Border.all(
-                  color: RatschColors.forest.withValues(alpha: 0.35),
-                  width: 1.5,
+                  color: RatschColors.forest.withValues(alpha: 0.2),
+                  width: 1,
                 ),
               ),
               child: Row(
@@ -513,15 +513,15 @@ class _TreeChatInputState extends State<TreeChatInput>
                       maxLines: 3,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
-                      style: const TextStyle(fontSize: 15),
+                      style: const TextStyle(fontSize: 14),
                       decoration: InputDecoration(
                         hintText: 'Say something to ${chat.tree.name}…',
                         counterText: '',
                         border: InputBorder.none,
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 12,
+                          horizontal: 8,
+                          vertical: 8,
                         ),
                       ),
                     ),
@@ -530,6 +530,8 @@ class _TreeChatInputState extends State<TreeChatInput>
                     tooltip: 'Send',
                     onPressed: chat.waiting ? null : _send,
                     color: RatschColors.forest,
+                    iconSize: 20,
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.send_rounded),
                   ),
                 ],
@@ -542,7 +544,8 @@ class _TreeChatInputState extends State<TreeChatInput>
   }
 }
 
-/// A big comic-style speech bubble whose tail points down to the tree.
+/// A comic-style speech bubble whose tail points down to the tree, as wide
+/// as its text needs (up to [maxWidth]).
 /// Shows bouncing dots while [text] is null (the tree is thinking).
 class SpeechBubble extends StatelessWidget {
   const SpeechBubble({super.key, required this.text, this.footer});
@@ -552,23 +555,36 @@ class SpeechBubble extends StatelessWidget {
   /// Shown under the text, e.g. buttons.
   final Widget? footer;
 
+  static const maxWidth = 280.0;
+
   @override
   Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: maxWidth),
+        child: _bubble(),
+      ),
+    );
+  }
+
+  Widget _bubble() {
     return CustomPaint(
       painter: _BubblePainter(opacity: _bubbleOpacity),
       child: Padding(
         // Extra bottom space for the tail.
         padding: const EdgeInsets.fromLTRB(
-          18,
           14,
-          18,
-          14 + _BubblePainter.tail,
+          10,
+          14,
+          10 + _BubblePainter.tail,
         ),
         child: ConstrainedBox(
           // Room for the buttons too, so they are never scrolled away
-          constraints: BoxConstraints(maxHeight: footer == null ? 150 : 280),
+          constraints: BoxConstraints(maxHeight: footer == null ? 130 : 260),
           child: text == null
-              ? const SizedBox(height: 24, child: _TypingDots())
+              ? const SizedBox(height: 18, child: _TypingDots())
               : SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -577,9 +593,9 @@ class SpeechBubble extends StatelessWidget {
                         text!,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 16,
-                          height: 1.35,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
                           color: RatschColors.ink,
                         ),
                       ),
@@ -599,7 +615,7 @@ class SpeechBubble extends StatelessWidget {
 class _BubblePainter extends CustomPainter {
   _BubblePainter({this.opacity = 1}) : dark = RatschColors.dark;
 
-  static const tail = 16.0;
+  static const tail = 12.0;
 
   /// Below 1 the tree shows through the bubble.
   final double opacity;
@@ -611,16 +627,16 @@ class _BubblePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final body = RRect.fromRectAndRadius(
       Rect.fromLTWH(0, 0, size.width, size.height - tail),
-      const Radius.circular(22),
+      const Radius.circular(18),
     );
     final cx = size.width / 2; // the tail points down at the crown
     final tailPath = Path()
-      ..moveTo(cx - 16, size.height - tail - 4)
-      ..quadraticBezierTo(cx - 2, size.height - tail + 6, cx - 6, size.height)
+      ..moveTo(cx - 12, size.height - tail - 4)
+      ..quadraticBezierTo(cx - 2, size.height - tail + 5, cx - 5, size.height)
       ..quadraticBezierTo(
-        cx + 8,
-        size.height - tail + 4,
-        cx + 14,
+        cx + 6,
+        size.height - tail + 3,
+        cx + 11,
         size.height - tail - 4,
       )
       ..close();
@@ -630,7 +646,7 @@ class _BubblePainter extends CustomPainter {
       Path()..addRRect(body),
       tailPath,
     );
-    canvas.drawShadow(path, const Color(0x33000000), 4, opacity < 1);
+    canvas.drawShadow(path, const Color(0x1F000000), 2, opacity < 1);
     canvas.drawPath(
       path,
       Paint()..color = RatschColors.card.withValues(alpha: opacity),
@@ -638,9 +654,9 @@ class _BubblePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = RatschColors.forest.withValues(alpha: 0.35)
+        ..color = RatschColors.forest.withValues(alpha: 0.2)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
+        ..strokeWidth = 1,
     );
   }
 
@@ -674,6 +690,7 @@ class _TypingDotsState extends State<_TypingDots>
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           for (var i = 0; i < 3; i++)
@@ -689,8 +706,8 @@ class _TypingDotsState extends State<_TypingDots>
                       ),
                 ),
                 child: Container(
-                  width: 8,
-                  height: 8,
+                  width: 6,
+                  height: 6,
                   decoration: BoxDecoration(
                     color: RatschColors.forest,
                     shape: BoxShape.circle,

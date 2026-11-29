@@ -134,9 +134,10 @@ def get_tree_model(tree_id):
     gifts = [g for g in request.args.get("gifts", "").split(",") if g]  # oldest first
     if len(gifts) > MAX_GIFTS or any(g not in GIFT_ITEMS for g in gifts):
         abort(400, f"gifts must be up to {MAX_GIFTS} of: {', '.join(GIFT_ITEMS)}")
+    birds = request.args.get("birds", "true").lower() not in ("false", "0", "no")
     glb = build_stylized_glb(tree, detail, ground, mode=mode, weather=sky,
                              intensity=intensity, time=time, envelopes=envelopes,
-                             personal=personal, gifts=gifts)
+                             personal=personal, gifts=gifts, birds=birds)
     response = Response(glb, mimetype="model/gltf-binary",
                         headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode})
     response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode", "ETag"]

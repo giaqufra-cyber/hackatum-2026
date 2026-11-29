@@ -184,7 +184,7 @@ class SeasonalModelRouteTests(unittest.TestCase):
             self.assertEqual({path.stem for path in paths}, set(MODEL_MODES))
             self.assertFalse(list(Path(folder).glob("season-test_cute_*.glb")))
             for path in paths:
-                model = self.client.get(f"/trees/{self.tree_id}/model?mode={path.stem}&detail=low",
+                model = self.client.get(f"/trees/{self.tree_id}/model?mode={path.stem}&detail=low&birds=false",
                                         headers=self.headers)
                 self.assertEqual(model.status_code, 200)
                 self.assertEqual(model.headers["X-Tree-Mode"], path.stem)

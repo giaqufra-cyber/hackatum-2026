@@ -42,7 +42,7 @@ class ModelWeatherTests(unittest.TestCase):
         return self.client.get(f"/trees/{self.tree_id}/model{query}", headers=self.headers)
 
     def test_without_weather_only_the_tree(self):
-        gltf = gltf_json(self.model("?detail=low").data)
+        gltf = gltf_json(self.model("?detail=low&birds=false").data)
         self.assertEqual([n["name"] for n in gltf["nodes"]], ["tree"])
         self.assertNotIn("animations", gltf)
 

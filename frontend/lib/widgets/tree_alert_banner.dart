@@ -42,8 +42,8 @@ class _TreeAlertBannerState extends State<TreeAlertBanner> {
 
   RatschStore get _store => widget.store;
   bool get _visible => _active && _routeVisible;
-  bool get _usingDemoPosition =>
-      _store.demoOverride && _store.allowSimulatedAlerts;
+  /// A debug teleport (long-press on the map) counts as standing there.
+  bool get _usingDemoPosition => _store.demoOverride;
 
   @override
   void initState() {
@@ -156,7 +156,6 @@ class _TreeAlertBannerState extends State<TreeAlertBanner> {
   }
 
   Future<void> _poll(ApiClient api, String token, RatschTree tree) async {
-    if (_store.demoOverride && !_usingDemoPosition) return;
     final now = _store.now;
     final accuracy = _store.gpsAccuracyM;
     final fix = _store.gpsFixAt;

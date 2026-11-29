@@ -194,7 +194,7 @@ def is_conifer(tree_type):
 
 def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, season=None,
                        weather=None, intensity=0.6, night=False, time=None, envelopes=0,
-                       personal=0, gifts=()):
+                       personal=0, gifts=(), birds=False):
     """Return the .glb bytes of a cute low-poly version of `tree`.
 
     `detail` is a key of DETAIL_LEVELS or a dict with the same keys;
@@ -208,6 +208,7 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
     messages), 3 at most together.
     `gifts` (item names like "brezn", oldest first) hang low-poly versions of
     the gifts waiting on the tree from its crown.
+    `birds` lets a songbird or two drop by now and then (not in winter).
     """
     q = DETAIL_LEVELS[detail] if isinstance(detail, str) else detail
     if season is not None and mode is not None:
@@ -296,8 +297,21 @@ def build_stylized_glb(tree, detail=DEFAULT_DETAIL, ground=True, *, mode=None, s
             node["parts"] = [(tris, _hex_to_linear(GIFT_COLORS[name]), name, opts)
                              for tris, name, opts in node["parts"]]
             nodes.append(node)
+    if birds :
+        from birds import COLORS as BIRD_COLORS, bird_nodes  # birds imports this module
+        for node in bird_nodes(d, clumps, random.Random(f"birds-{seed}")):
+            _paint_node(node, BIRD_COLORS)
+            nodes.append(node)
     return _to_glb([(tris, _hex_to_linear(colors[name]), name)
                     for name, tris in parts.items() if tris], mode, nodes)
+
+
+def _paint_node(node, palette):
+    """A node's (and its children's) part names -> linear colours, for _to_glb."""
+    node["parts"] = [(tris, _hex_to_linear(palette[name]), name, opts)
+                     for tris, name, opts in node["parts"]]
+    for child in node.get("children", ()):
+        _paint_node(child, palette)
 
 
 def _seasonal_accent(genus, options, season):
@@ -1436,10 +1450,11 @@ def _to_glb(parts, mode, extra_nodes=()):
     """parts: [(triangles, linear rgb, name)] -> .glb bytes, one material per part.
 
     extra_nodes: [{"name", "parts": [(triangles, linear rgb, name, opts)],
-    "translation"?, "animation"?}] become own nodes next to the tree; opts may
+    "translation"?, "scale"?, "animation"?, "children"?}] become own nodes next
+    to the tree (children: nodes of the same form that move with it); opts may
     set "emissive" (0..1 glow) and "alpha" (< 1 is see-through). Each
-    animation is {"path", "interpolation", "times", "values"}; all of them are
-    joined into one looping glTF animation.
+    animation (one, or a list) is {"path", "interpolation", "times", "values"};
+    all of them are joined into one looping glTF animation.
     """
     extras = {"season": base_season(mode)}
     if mode in FESTIVAL_SEASONS:
@@ -1487,22 +1502,26 @@ def _to_glb(parts, mode, extra_nodes=()):
         add_primitive(gltf["meshes"][0], tris, color, name, {"emissive": FESTIVAL_GLOW.get(name)})
 
     samplers, channels = [], []
-    for spec in extra_nodes:
+
+    def add_node(spec):
         mesh = {"primitives": []}
         for tris, color, name, opts in spec["parts"]:
             if tris:
                 add_primitive(mesh, tris, color, name, opts)
         if not mesh["primitives"]:
-            continue
+            return None
         gltf["meshes"].append(mesh)
         node = {"mesh": len(gltf["meshes"]) - 1, "name": spec["name"]}
-        if "translation" in spec:
-            node["translation"] = list(spec["translation"])
+        for key in ("translation", "scale"):
+            if key in spec:
+                node[key] = list(spec[key])
         gltf["nodes"].append(node)
         node_index = len(gltf["nodes"]) - 1
-        gltf["scenes"][0]["nodes"].append(node_index)
-        anim = spec.get("animation")
-        if anim:
+        children = [i for child in spec.get("children", ()) if (i := add_node(child)) is not None]
+        if children:
+            node["children"] = children
+        anims = spec.get("animation") or []
+        for anim in [anims] if isinstance(anims, dict) else anims:
             times, values = anim["times"], anim["values"]
             t_acc = add_view(struct.pack(f"<{len(times)}f", *times), target=None,
                              type="SCALAR", count=len(times), min=[min(times)], max=[max(times)])
@@ -1512,6 +1531,12 @@ def _to_glb(parts, mode, extra_nodes=()):
             samplers.append({"input": t_acc, "output": v_acc, "interpolation": anim["interpolation"]})
             channels.append({"sampler": len(samplers) - 1,
                              "target": {"node": node_index, "path": anim["path"]}})
+        return node_index
+
+    for spec in extra_nodes:
+        node_index = add_node(spec)
+        if node_index is not None:
+            gltf["scenes"][0]["nodes"].append(node_index)
     if channels:
         gltf["animations"] = [{"name": "weather", "samplers": samplers, "channels": channels}]
 

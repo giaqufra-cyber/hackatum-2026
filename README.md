@@ -119,6 +119,8 @@ Select the iPhone simulator if Flutter lists several devices. For Chrome, skip `
 
 The app uses `http://localhost:5001` by default. On an Android emulator, run `flutter run --dart-define=API_URL=http://10.0.2.2:5001`.
 
+**On a real iPhone,** run `./run_iphone.sh` from the repository root instead of both terminals. It starts Flask so the phone can reach it over Wi-Fi and runs the app on the connected iPhone. Use `./run_iphone.sh --tunnel` when the phone can't reach your Mac on the network.
+
 **Optional integrations.** Set `ANTHROPIC_API_KEY` in the backend terminal before starting Flask to enable chat with your adopted tree. Live weather uses Open-Meteo and needs an internet connection. The gift flow simulates payment and shop redemption for the hackathon.
 
 ## Developer guide

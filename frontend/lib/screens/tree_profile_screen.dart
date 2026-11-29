@@ -16,6 +16,7 @@ import '../widgets/tree_illustration.dart';
 import '../widgets/tree_weather_view.dart';
 import 'give_flow_screen.dart';
 import 'message_wall_screen.dart';
+import 'report_problem_screen.dart';
 import 'take_flow_screen.dart';
 
 /// Screen 2 — Tree profile: the tree's 3D model (`GET /trees/<id>/model`),
@@ -66,6 +67,13 @@ class TreeProfileScreen extends StatelessWidget {
 
   void _take(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => TakeFlowScreen(treeId: treeId)),
+  );
+
+  /// Tell the city's tree care about a problem at the tree (a mockup).
+  void _report(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ReportProblemScreen(treeId: treeId),
+    ),
   );
 
   /// The tree's message wall: messages its adopters leave for each other.
@@ -244,6 +252,14 @@ class TreeProfileScreen extends StatelessWidget {
                                           fontWeight: FontWeight.w800,
                                           height: 1.1,
                                         ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Report a problem',
+                                      onPressed: () => _report(context),
+                                      icon: Icon(
+                                        Icons.build_outlined,
+                                        color: RatschColors.forest,
                                       ),
                                     ),
                                     IconButton(

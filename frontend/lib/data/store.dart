@@ -14,7 +14,6 @@ import 'models.dart';
 class RatschStore extends ChangeNotifier {
   RatschStore({
     this.simulateGps = true,
-    this.allowSimulatedAlerts = false,
     DateTime Function()? clock,
     this.remote,
   }) : _clock = clock ?? DateTime.now {
@@ -31,7 +30,6 @@ class RatschStore extends ChangeNotifier {
 
   /// Animate a walk towards the tree in GPS checks (off in tests).
   final bool simulateGps;
-  final bool allowSimulatedAlerts;
   final DateTime Function() _clock;
   DateTime get now => _clock();
 

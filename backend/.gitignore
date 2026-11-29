@@ -7,3 +7,4 @@ __pycache__/
 data/stylized
 data/secrets/.key
 *.gpkg
+flask.log
