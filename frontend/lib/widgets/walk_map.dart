@@ -583,6 +583,19 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
                       ),
                     ),
                   ),
+                  // The soft halo under your dot, lying on the ground too.
+                  Positioned(
+                    left: userFlat.dx - _UserDot.halo / 2,
+                    top: userFlat.dy - _UserDot.halo / 2,
+                    width: _UserDot.halo,
+                    height: _UserDot.halo,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: RatschColors.forest.withValues(alpha: 0.14),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -646,8 +659,8 @@ class _WalkMapState extends State<WalkMap> with SingleTickerProviderStateMixin {
             ),
           ),
         Positioned(
-          left: user.dx - 22,
-          top: user.dy - 22,
+          left: user.dx - _UserDot.size / 2,
+          top: user.dy - _UserDot.size / 2,
           child: const IgnorePointer(child: _UserDot()),
         ),
       ],
@@ -866,28 +879,24 @@ class _MapPin extends StatelessWidget {
   }
 }
 
+/// Your position: a dot facing the screen. Its soft [halo] lies on the
+/// (tilted) ground, drawn with the reach circle.
 class _UserDot extends StatelessWidget {
   const _UserDot();
+
+  static const size = 16.0;
+  static const halo = 44.0;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 44,
-      height: 44,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
+        color: RatschColors.forestDark,
         shape: BoxShape.circle,
-        color: RatschColors.forest.withValues(alpha: 0.14),
-      ),
-      alignment: Alignment.center,
-      child: Container(
-        width: 16,
-        height: 16,
-        decoration: BoxDecoration(
-          color: RatschColors.forestDark,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
-          boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 4)],
-        ),
+        border: Border.all(color: Colors.white, width: 3),
+        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 4)],
       ),
     );
   }

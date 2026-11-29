@@ -105,17 +105,11 @@ void main() {
     expect(find.text('Use at least 8 characters'), findsOneWidget);
   });
 
-  testWidgets('Guest: can skip login and sees a guest profile', (tester) async {
+  testWidgets('there is no way past the login without an account', (
+    tester,
+  ) async {
     await _pumpApp(tester, _signedOut());
-    await tester.tap(find.text('Continue without account'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('More').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Profile'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Guest'), findsOneWidget);
-    expect(find.text('Sign in or create account'), findsOneWidget);
+    expect(find.text('Continue without account'), findsNothing);
+    expect(find.text('Sign in'), findsWidgets);
   });
 }

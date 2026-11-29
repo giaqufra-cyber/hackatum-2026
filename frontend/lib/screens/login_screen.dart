@@ -230,17 +230,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                   ),
-                                  TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : auth.continueAsGuest,
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: RatschColors.muted,
-                                    ),
-                                    child: const Text(
-                                      'Continue without account',
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
