@@ -82,6 +82,12 @@ Leave a charming message for the next visitor, record an act of care for the tre
   </tr>
 </table>
 
+## See Unterm Baum in action
+
+Follow a visit from finding a tree to exploring its community.
+
+https://github.com/user-attachments/assets/c777a4c8-a6df-43d0-81e0-770c3b2cc147
+
 ## The city at a glance
 
 This map shows the actual trees in our dataset across Munich and Garching.
@@ -91,12 +97,6 @@ This map shows the actual trees in our dataset across Munich and Garching.
 </p>
 
 Open the [interactive tree map](backend/data/TreeML_1510_100m_map.html) in a browser to explore the markers, switch on the heat map, or simulate a visit by clicking the map. Save the HTML locally if you’re viewing this README on GitHub.
-
-## See Unterm Baum in action
-
-Follow a visit from finding a tree to exploring its community.
-
-https://github.com/user-attachments/assets/d65b364c-57bd-4304-b402-642feeaadca5
 
 ## Run locally
 
