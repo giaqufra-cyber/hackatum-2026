@@ -19,20 +19,25 @@ MAX_ENVELOPES = 3
 COLORS = {"paper": "#fbf6e9", "paper_shade": "#e8dcc0", "flap": "#efe4cb", "seal": "#d9534f",
           # Personal messages
           "red_paper": "#d64545", "red_paper_shade": "#a83232", "red_flap": "#e8685e",
-          "red_seal": "#f2c14e", "red_text": "#fff4d6"}
+          "red_seal": "#f2c14e", "red_text": "#fff4d6",
+          # The tree's own posts (activity suggestions)
+          "green_paper": "#5e9e5a", "green_paper_shade": "#3f7a3d", "green_flap": "#7bb873",
+          "green_seal": "#f6ebd3"}
 
 # Per envelope: turn around the trunk (radians, 0 = facing the camera's start
 # position) and tilt (degrees), like they were pinned on in a hurry
 SPOTS = ((0.0, -6), (0.35, 8), (-0.3, -4))
 
 
-def envelope_nodes(d, count, personal=0):
-    """Extra nodes for _to_glb: [{"name", "parts"}] with `count` cream envelopes
-    and `personal` red ones (together 0..3; the red ones get the front spots)."""
-    if count < 0 or personal < 0 or count + personal > MAX_ENVELOPES:
+def envelope_nodes(d, count, personal=0, tree=0):
+    """Extra nodes for _to_glb: [{"name", "parts"}] with `count` cream envelopes,
+    `personal` red ones and `tree` green ones (the tree's own posts); together
+    0..3, red first, then green, at the front spots."""
+    if min(count, personal, tree) < 0 or count + personal + tree > MAX_ENVELOPES:
         raise ValueError(f"envelopes must be between 0 and {MAX_ENVELOPES} in all")
     parts = {name: [] for name in COLORS}
-    count += personal
+    kinds = ["red"] * personal + ["green"] * tree + [""] * count
+    count = len(kinds)
     if count:
         # Big enough to read on a whole-tree view (like a cartoon notice), but
         # all of them must fit on the bare trunk below the crown
@@ -45,7 +50,7 @@ def envelope_nodes(d, count, personal=0):
         for i, (angle, tilt) in enumerate(SPOTS[:count]):
             y = 0.08 * d["base"] + slot * (i + 0.5)
             _envelope(parts, y, _trunk_radius(d, y), angle, math.radians(tilt), width,
-                      red=i < personal)
+                      kind=kinds[i])
     return [{"name": "envelopes", "parts": [(tris, name, {}) for name, tris in parts.items() if tris]}]
 
 
@@ -60,8 +65,10 @@ def _trunk_radius(d, y):
     return profile[-1][1]
 
 
-def _envelope(parts, y, trunk_r, angle, tilt, width, red=False):
-    c = "red_" if red else ""  # colour names (see COLORS)
+def _envelope(parts, y, trunk_r, angle, tilt, width, kind=""):
+    """`kind`: "" (cream), "red" or "green"."""
+    red = kind == "red"
+    c = f"{kind}_" if kind else ""  # colour names (see COLORS)
     height = 0.66 * width
     depth = 0.06 * width
     out = (math.sin(angle), 0.0, math.cos(angle))  # away from the trunk

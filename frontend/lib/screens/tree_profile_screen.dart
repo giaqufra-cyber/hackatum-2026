@@ -174,6 +174,8 @@ class TreeProfileScreen extends StatelessWidget {
                               // notes, red for personal messages
                               envelopes: envelopes.notes,
                               personal: envelopes.personal,
+                              // green for what the tree itself posted
+                              treePosts: envelopes.tree,
                               // …and the gifts waiting on it, from the crown
                               gifts: store.hangingItemsFor(t.id),
                               fallback: illustration,
@@ -652,6 +654,8 @@ class _GiftPollerState extends State<_GiftPoller> {
     store
         .loadGifts(widget.treeId)
         .catchError((Object _) {}); // offline: keep what we have
+    // What the tree itself posted (a green envelope while unread)
+    store.loadTreePosts(widget.treeId).catchError((Object _) {});
   }
 
   @override

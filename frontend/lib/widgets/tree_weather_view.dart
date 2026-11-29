@@ -22,6 +22,7 @@ class TreeWeatherView extends StatefulWidget {
     required this.fallback,
     this.envelopes = 0,
     this.personal = 0,
+    this.treePosts = 0,
     this.gifts = const [],
   });
 
@@ -32,6 +33,9 @@ class TreeWeatherView extends StatefulWidget {
 
   /// Red envelopes, for personal messages ([envelopes] + this is at most 3).
   final int personal;
+
+  /// Green envelopes, for the tree's own posts.
+  final int treePosts;
 
   /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
   final List<String> gifts;
@@ -161,6 +165,7 @@ class _TreeWeatherViewState extends State<TreeWeatherView> {
               weather: w,
               envelopes: widget.envelopes,
               personal: widget.personal,
+              treePosts: widget.treePosts,
               gifts: widget.gifts,
               mode: season?.name,
               fallback: widget.fallback,

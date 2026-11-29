@@ -350,6 +350,23 @@ class ApiClient {
         body: {'code': code, 'shop_id': shopId},
       ) as Map<String, dynamic>;
 
+  /// `GET /trees/<id>/posts` → what the tree itself posted for its
+  /// adopters (activity suggestions), newest first; without their text
+  /// (`locked`) unless [at] is at the tree.
+  Future<List<Map<String, dynamic>>> treePosts(int id, {LatLon? at}) async {
+    final query = at == null ? '' : '?lat=${at.lat}&lon=${at.lon}';
+    final json = await _send('GET', '/trees/$id/posts$query') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
+  /// `POST /tree-posts/<id>/read` (at the tree) → the post, now read by you.
+  Future<Map<String, dynamic>> readTreePost(
+    int id, {
+    required LatLon at,
+  }) async =>
+      await _send('POST', '/tree-posts/$id/read', body: _position(at))
+          as Map<String, dynamic>;
+
   /// `GET /shops` → the partner shops around Munich (and in Garching).
   Future<List<Map<String, dynamic>>> shops() async {
     final json = await _send('GET', '/shops') as List<dynamic>;
@@ -419,6 +436,7 @@ class ApiClient {
     String? time,
     int envelopes = 0,
     int personal = 0,
+    int treePosts = 0,
     List<String> gifts = const [],
     String? mode,
   }) async => (await treeModelIfChanged(
@@ -428,6 +446,7 @@ class ApiClient {
     time: time,
     envelopes: envelopes,
     personal: personal,
+    treePosts: treePosts,
     gifts: gifts,
     mode: mode,
   )).bytes!;
@@ -442,6 +461,7 @@ class ApiClient {
     String? time,
     int envelopes = 0,
     int personal = 0,
+    int treePosts = 0,
     List<String> gifts = const [],
     String? mode,
     String? etag,
@@ -455,6 +475,7 @@ class ApiClient {
       },
       if (envelopes > 0) 'envelopes': '$envelopes',
       if (personal > 0) 'personal': '$personal',
+      if (treePosts > 0) 'tree': '$treePosts',
       if (gifts.isNotEmpty) 'gifts': gifts.join(','),
     };
     final query = params.isEmpty

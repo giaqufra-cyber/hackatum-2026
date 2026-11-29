@@ -2,8 +2,8 @@
 
 `weather_nodes(d, kind, intensity, time, rng)` returns extra glTF nodes for
 scripts/stylize._to_glb: clouds made of faceted clumps (like the leaf clumps), a spiky
-sun (high at day, low and orange in the morning or evening) or a moon with stars, falling rain drops or snow flakes, fog rings and
-lightning. Moving parts carry keyframes; all of them loop together in one
+sun (high at day, low and orange in the morning or evening) or a moon with stars, falling rain drops or snow flakes, a
+see-through haze of fog and lightning. Moving parts carry keyframes; all of them loop together in one
 animation of LOOP_S seconds (model-viewer plays it with `autoplay`).
 
 Sizes follow the tree: `d` is the dict from scripts/stylize._dimensions, so a small
@@ -27,7 +27,9 @@ COLORS = {
     "storm_light": "#9aa6b2", "storm_shade": "#76828f",
     "sun": "#ffd23f", "sun_ray": "#ffad33", "sun_low": "#ffb347", "sun_low_ray": "#ff7a45",
     "moon": "#f3f0dc", "star": "#fff4b8",
-    "rain": "#5fa8e8", "snow": "#ffffff", "fog": "#e8edf1", "bolt": "#ffe45c",
+    "rain": "#5fa8e8", "snow": "#ffffff", "bolt": "#ffe45c",
+    # Fog: soft white puffs with a cool, slightly lilac tint in between
+    "fog": "#eef2f6", "fog_tint": "#d8deea",
 }
 
 # kind -> (clouds, storm clouds?, falling: None/"rain"/"snow", fall period s)
@@ -63,7 +65,7 @@ def weather_nodes(d, kind, intensity, time, rng):
     if n_clouds:
         nodes.append(_clouds(n_clouds, storm, size, cloud_y, rng))
     if kind == "fog":
-        nodes.append(_fog(size, d["height"], rng))
+        nodes += _fog(size, d["height"], rng)
     if falling:
         per_sheet = round((5 + 20 * intensity) * (1.4 if falling == "snow" else 1))
         if kind == "drizzle":
@@ -137,13 +139,35 @@ def _moon(size, y, rng):
             "parts": [(moon, "moon", {"emissive": 0.6}), (stars, "star", {"emissive": 1.0})]}
 
 
+# (name, from … to height as a share of the tree, puffs, opacity, turns per loop)
+FOG_LAYERS = (
+    ("fog", 0.1, 0.32, 15, 0.32, 1),  # thick along the grass
+    ("fog_crown", 0.32, 0.75, 13, 0.26, -1),  # drifting through the crown
+    ("fog_wisps", 0.72, 1.0, 7, 0.2, 1),  # thin wisps above
+)
+
+
 def _fog(size, height, rng):
-    rings = []
-    for i in range(3):
-        y = height * (0.15 + 0.22 * i)
-        rings += _flat_ring(1.15 * size * rng.uniform(0.9, 1.1), 0.18 * size, y, 9, rng)
-    return {"name": "fog", "animation": _spin(1),
-            "parts": [(rings, "fog", {"alpha": 0.55})]}
+    """A see-through haze over the scene: soft, round puffs in three layers that
+    drift slowly in opposite directions. Each puff is a faint shell around a
+    denser core, so its edge fades out; where puffs overlap the haze gets
+    thicker, like a nebula. It stays over the grass tile, so the shadow the
+    viewer draws for it falls under the tile."""
+    nodes = []
+    for name, low, high, count, alpha, turns in FOG_LAYERS:
+        shell, core = [], []
+        for _ in range(count):
+            a = rng.uniform(0, 2 * math.pi)
+            dist = 0.68 * size * math.sqrt(rng.uniform(0.0, 1.0))
+            r = size * rng.uniform(0.26, 0.42)
+            center = (dist * math.cos(a), height * rng.uniform(low, high), dist * math.sin(a))
+            radii = (r, r * rng.uniform(0.5, 0.65), r * rng.uniform(0.8, 1.0))
+            shell += _clump(center, radii, rng, 1)
+            core += _clump(center, tuple(0.6 * x for x in radii), rng, 1)
+        nodes.append({"name": name, "animation": _spin(turns),
+                      "parts": [(shell, "fog", {"alpha": alpha * 0.5}),
+                                (core, "fog_tint", {"alpha": alpha})]})
+    return nodes
 
 
 def _falling(kind, per_sheet, period, size, top, rng):
@@ -210,23 +234,6 @@ def _spike(direction, r_in, r_out, width):
     return [(base[i], base[(i + 1) % 4], tip) for i in range(4)]
 
 
-def _flat_ring(radius, width, y, segments, rng):
-    """A flat, slightly wobbly low-poly band around the trunk (fog)."""
-    tris = []
-    pts = []
-    for k in range(segments):
-        a = 2 * math.pi * k / segments
-        wob = rng.uniform(-0.15, 0.15) * width
-        pts.append(((radius - width) * math.cos(a), y + wob, -(radius - width) * math.sin(a),
-                    radius * math.cos(a), y + wob, -radius * math.sin(a)))
-    for k in range(segments):
-        a, b = pts[k], pts[(k + 1) % segments]
-        ia, oa, ib, ob = a[:3], a[3:], b[:3], b[3:]
-        # Both sides, so it shows from above and below
-        tris += [(ia, oa, ob), (ia, ob, ib), (ia, ob, oa), (ia, ib, ob)]
-    return tris
-
-
 class _Fixed:
     """Stand-in rng for an even, wobble-free icosphere (the sun)."""
 
@@ -238,8 +245,9 @@ class _Fixed:
 # --- Keyframes -----------------------------------------------------------------
 
 def _spin(turns):
-    """`turns` full turns around Y per loop (slow drift of clouds, sun, fog)."""
-    steps = 12 * turns
+    """`turns` full turns around Y per loop (slow drift of clouds, sun, fog);
+    negative turns the other way."""
+    steps = 12 * abs(turns)
     times = [LOOP_S * i / steps for i in range(steps + 1)]
     values = [(0.0, math.sin(a / 2), 0.0, math.cos(a / 2))
               for a in (2 * math.pi * turns * i / steps for i in range(steps + 1))]

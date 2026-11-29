@@ -18,7 +18,7 @@ import random
 from datetime import datetime, timedelta, timezone
 
 from db import (Claim, Gift, Message, NoteNotification, NoteRead, Notification, Tree,
-                TreeMemory, User, db)
+                TreeMemory, TreePost, User, UserProfile, db)
 from gifts import ITEM_PRICES_CENTS, _new_code
 from shops import nearest
 
@@ -121,6 +121,34 @@ MEMORIES = [
     (PLANE_ALTSTADT, "Kemal", 6, "stressed about the flat hunt", "negative"),
 ]
 
+# What the trees learned their neighbours enjoy (tree_profiles.py)
+PROFILES = {
+    "Lukas": ["board games", "cooking", "free on friday evenings"],
+    "Mira": ["board games", "running", "baking"],
+    "Jonas": ["football", "board games", "coffee"],
+    "Aylin": ["photography", "birdwatching", "hiking"],
+    "Felix": ["guitar", "hiking", "photography"],
+    "Anna": ["christmas markets", "baking", "free on weekends"],
+    "Tobias": ["jazz concerts", "christmas markets", "cycling"],
+    "Sarah": ["christmas markets", "ice skating", "kids activities"],
+    "Kemal": ["chess", "cooking", "cycling"],
+    "Julia": ["cycling", "yoga", "chess"],
+    "Theo": ["painting", "flea markets"],
+}
+
+# (tree, hours ago, activity, post): what the trees suggested to them
+TREE_POSTS = [
+    (ROBINIA_MARIENPLATZ, 20, "a stroll over the Christkindlmarkt",
+     "I think some of you might enjoy a stroll over the Christkindlmarkt together. "
+     "Maybe you could meet up under my branches on Saturday afternoon?"),
+    (LINDEN_CAMPUS, 30, "a board game evening",
+     "I think some of you might enjoy a board game evening. Maybe you could meet up "
+     "on Friday after the lectures, the Mensa has tables to spare?"),
+]
+INTEREST_POOL = ["running", "board games", "cooking", "cycling", "jazz concerts", "yoga",
+                 "photography", "hiking", "baking", "chess", "gardening", "reading",
+                 "football", "flea markets", "swimming in the isar", "free on weekends"]
+
 # Notes older than this were already read by the other adopters
 READ_AFTER_H = 48
 
@@ -144,6 +172,8 @@ def reset():
     ids = [u.id for u in users]
     for gift in Gift.query.filter(Gift.author_id.in_(ids)).all():
         db.session.delete(gift)
+    # The trees' suggestions to them
+    TreePost.query.filter(TreePost.tree_id.in_([t for t, *_ in TREE_POSTS])).delete()
     for user in users:
         db.session.delete(user)
     db.session.commit()
@@ -207,6 +237,14 @@ def seed():
                                     tree_id=tree_id, message_id=message.id,
                                     type="new_message", created_at=message.created_at))
 
+    for name, interests in PROFILES.items():
+        db.session.add(UserProfile(tree_id=users[name].adopted_tree_id, user_id=users[name].id,
+                                   interests="; ".join(interests),
+                                   updated_at=now - timedelta(days=2)))
+    for tree_id, hours, activity, content in TREE_POSTS:
+        db.session.add(TreePost(tree_id=tree_id, activity=activity, content=content,
+                                created_at=now - timedelta(hours=hours)))
+
     for tree_id, name, hours, summary, mood in MEMORIES:
         db.session.add(TreeMemory(tree_id=tree_id, user=users[name], summary=summary,
                                   mood=mood, created_at=now - timedelta(hours=hours)))
@@ -215,7 +253,8 @@ def seed():
     db.session.commit()
     return (f"{len(users) + more['users']} users (password '{DEMO_PASSWORD}'), "
             f"{len(GIFTS) + 1 + more['gifts']} gifts, "
-            f"{len(MESSAGES) + more['messages']} messages, {len(MEMORIES)} memories")
+            f"{len(MESSAGES) + more['messages']} messages, {len(MEMORIES)} memories, "
+            f"{len(TREE_POSTS)} tree suggestions")
 
 
 # --- More neighbours all over town ------------------------------------------
@@ -310,6 +349,10 @@ def _neighbours(now, rng):
         if not group:
             break
         db.session.flush()
+        for user in group:
+            db.session.add(UserProfile(tree_id=tree.id, user_id=user.id,
+                                       interests="; ".join(rng.sample(INTEREST_POOL, 3)),
+                                       updated_at=ago(240)))
         counts["users"] += len(group)
         hood = (tree.neighborhood or "München").replace("Garching Forschungszentrum",
                                                          "the campus")

@@ -72,11 +72,37 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       _loadError = null;
     });
     try {
-      await store.loadWall(widget.treeId);
+      await Future.wait([
+        store.loadWall(widget.treeId),
+        store.loadTreePosts(widget.treeId),
+      ]);
     } on ApiException catch (e) {
       _loadError = e.message;
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Opens one of the tree's own posts (at the tree); it stays for the others.
+  Future<void> _openTreePost(RatschStore store, TreePost post) async {
+    final t = store.tree(widget.treeId);
+    try {
+      if (post.locked || !post.read) post = await store.readTreePost(post);
+    } on StateError catch (e) {
+      if (mounted) showToast(context, e.message);
+      return;
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    await showLetter(
+      context,
+      text: post.text,
+      from: t.name,
+      when: timeAgo(post.createdAt, store.now),
+      kind: EnvelopeKind.tree,
+      footer: 'Your tree wrote this for everyone who adopted it.',
+    );
   }
 
   /// The tree's other adopters (null while loading).
@@ -194,7 +220,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       text: post.text,
       from: post.author,
       when: timeAgo(post.createdAt, store.now),
-      personal: true,
+      kind: EnvelopeKind.personal,
       footer: 'Once you close it, it lets go of the tree.',
     );
     try {
@@ -335,6 +361,28 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                         ),
                       ),
                     ),
+                  // What the tree itself suggests, on top
+                  for (final p in store.treePostsFor(t.id)) ...[
+                    if (p.read && !p.locked)
+                      GestureDetector(
+                        onTap: () => _openTreePost(store, p),
+                        child: PaperNote(
+                          text: p.text,
+                          from: t.name,
+                          when: timeAgo(p.createdAt, store.now),
+                        ),
+                      )
+                    else
+                      ClosedEnvelope(
+                        kind: EnvelopeKind.tree,
+                        title: '${t.name} has an idea for you all',
+                        subtitle:
+                            '${timeAgo(p.createdAt, store.now)} · '
+                            '${here ? 'tap to read' : 'walk to the tree to read it'}',
+                        onTap: here ? () => _openTreePost(store, p) : null,
+                      ),
+                    const SizedBox(height: 14),
+                  ],
                   for (final p in posts) ...[
                     if (forMe(p))
                       _SealedCard(
@@ -744,7 +792,7 @@ class _SealedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClosedEnvelope(
-      personal: true,
+      kind: EnvelopeKind.personal,
       title: '${post.author} left you a message',
       subtitle:
           '${timeAgo(post.createdAt, now)} · '

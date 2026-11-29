@@ -299,7 +299,7 @@ void main() {
     final store = RatschStore(simulateGps: false, remote: DataTreeStore(api));
     await store.syncAdoption(5);
     final id = store.adoptedTreeId!;
-    Future<({int notes, int personal})> envelopes(
+    Future<({int notes, int personal, int tree})> envelopes(
       int unreadNotes,
       int personal,
     ) async {
@@ -314,14 +314,14 @@ void main() {
       return store.envelopesFor(id);
     }
 
-    expect(await envelopes(0, 0), (notes: 0, personal: 0));
-    expect(await envelopes(2, 0), (notes: 1, personal: 0));
-    expect(await envelopes(0, 4), (notes: 0, personal: 2));
-    expect(await envelopes(1, 1), (notes: 1, personal: 1));
+    expect(await envelopes(0, 0), (notes: 0, personal: 0, tree: 0));
+    expect(await envelopes(2, 0), (notes: 1, personal: 0, tree: 0));
+    expect(await envelopes(0, 4), (notes: 0, personal: 2, tree: 0));
+    expect(await envelopes(1, 1), (notes: 1, personal: 1, tree: 0));
     // Only 3 fit: each kind keeps at least one, red first
-    expect(await envelopes(6, 6), (notes: 1, personal: 2));
-    expect(await envelopes(6, 1), (notes: 2, personal: 1));
-    expect(await envelopes(1, 6), (notes: 1, personal: 2));
+    expect(await envelopes(6, 6), (notes: 1, personal: 2, tree: 0));
+    expect(await envelopes(6, 1), (notes: 2, personal: 1, tree: 0));
+    expect(await envelopes(1, 6), (notes: 1, personal: 2, tree: 0));
 
     await api.treeModel(5, envelopes: 1, personal: 2);
     expect(requests.last.queryParameters, {'envelopes': '1', 'personal': '2'});

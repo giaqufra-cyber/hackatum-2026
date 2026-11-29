@@ -109,6 +109,9 @@ def chat(tree_id):
     # The tree remembers what matters (in the background, see tree_memory.py)
     from tree_memory import remember_later  # tree_memory imports this module
     remember_later(tree.id, user.id, messages)
+    # …and what you enjoy, to suggest things to do together (tree_profiles.py)
+    from tree_profiles import learn_later  # tree_profiles imports this module
+    learn_later(tree.id, user.id, messages)
     return {"reply": reply or "*the leaves rustle quietly*", "refused": False}
 
 

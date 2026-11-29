@@ -401,6 +401,19 @@ Talk to the tree you adopted (other trees answer `403`). The reply is written by
 
 **Errors:** `400` invalid messages · `401` not logged in · `403` not your adopted tree · `404` tree not found · `502`/`503` the chat service failed or isn't configured (the message says which)
 
+### What the tree learns, and what it suggests
+
+After each chat reply, a small Claude call (in the background) updates what the tree knows about the person's **interests**: up to 8 short, general phrases like "board games" or "free on weekends". It keeps no quotes, names, health or other private details. There is one profile per person and tree (`tree_profiles.py`).
+
+When the tree knows the interests of at least **2** of its adopters, and has learned something new since its last suggestion, it asks Claude for one activity several of them would enjoy. It then posts it for all of them, e.g. "I think some of you might enjoy a board game evening. Maybe you could meet up on Friday under my branches?". The post never names anyone or says who likes what. A tree posts at most once every **10 days**, and a post stays for 21 days. `flask suggest-activities [--force]` checks all trees right away.
+
+| Request | |
+|---|---|
+| `GET /trees/<id>/posts?lat=…&lon=…` | The tree's posts for its adopters, newest first: `id`, `activity`, `content`, `read`, `created_at`. Away from the tree, `content` is `null` with `"locked": true`. |
+| `POST /tree-posts/<id>/read` (body `lat`, `lon`) | Marks it read for you, at the tree (`403` away). Returns it with its text. It stays for the others. |
+
+The model shows unread posts as **green** envelopes: `GET /trees/<id>/model?tree=1`, counted together with `envelopes` and `personal` (3 at most).
+
 ### What the tree remembers
 
 After each chat reply, the server checks the user's latest message in the background (with a separate Claude call, see `tree_memory.py`). If it shares a strong emotion or a notable event, good or bad, the tree remembers it as a few words with a mood and a timestamp, e.g. `"job lost"` (negative) or `"passed exam"` (positive). Each user has at most one memory: something new replaces the old one. When the user chats with the same tree again, the tree knows their memory and may gently come back to it ("how are you holding up after the job news?"); it never sees other users' memories. Small talk is not stored, and messages are never stored verbatim. Self-harm or crisis messages are only stored as `"very hard time"`. Memories are deleted after 30 days.

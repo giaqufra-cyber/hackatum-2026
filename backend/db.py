@@ -243,6 +243,64 @@ class NudgeResponse(db.Model):
     memory = db.relationship("TreeMemory", back_populates="responses")
 
 
+class UserProfile(db.Model):
+    """What a tree has learned about someone's interests from chatting with
+    them: a few short phrases ("board games", "running"), never quotes or
+    private details. One per person and tree; written by tree_profiles.py."""
+
+    __tablename__ = "user_profiles"
+    __table_args__ = (db.UniqueConstraint("tree_id", "user_id", name="uq_user_profile"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    interests = db.Column(db.String(400), nullable=False, default="")  # "; "-separated
+    updated_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    @property
+    def interest_list(self):
+        return [i for i in (self.interests or "").split("; ") if i]
+
+
+class TreePost(db.Model):
+    """Something the tree itself posts for its adopters: an activity several
+    of them might enjoy together, matched from their profiles (tree_profiles.py).
+    Shown as a green envelope; it stays for everyone, each reads it once."""
+
+    __tablename__ = "tree_posts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tree_id = db.Column(db.Integer, db.ForeignKey("trees.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    activity = db.Column(db.String(80), nullable=False)  # e.g. "a board game evening"
+    content = db.Column(db.String(400), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    reads = db.relationship("TreePostRead", cascade="all, delete-orphan", back_populates="post")
+
+    def to_dict(self, viewer=None, reveal=True):
+        return {"id": self.id, "tree_id": self.tree_id, "activity": self.activity,
+                "content": self.content if reveal else None,
+                **({} if reveal else {"locked": True}),
+                "read": viewer is not None and any(r.user_id == viewer.id for r in self.reads),
+                "created_at": self.created_at.isoformat() + "Z"}
+
+
+class TreePostRead(db.Model):
+    __tablename__ = "tree_post_reads"
+    __table_args__ = (db.UniqueConstraint("post_id", "user_id", name="uq_tree_post_read"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(db.Integer, db.ForeignKey("tree_posts.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    read_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+    post = db.relationship("TreePost", back_populates="reads")
+
+
 class Gift(db.Model):
     """Something given to a tree: a note (words), a care action or report
     (time), or a prepaid item from a partner shop hung on the tree (thing)."""

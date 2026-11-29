@@ -496,6 +496,7 @@ class RatschStore extends ChangeNotifier {
     _messageCountRequest++;
     _wall.removeWhere((treeId, _) => _byId[treeId]?.backendId != null);
     _wallLoaded.clear();
+    _treePosts.clear();
     _gifts.removeWhere((g) => g.backendId != null);
     _giftsRequested.clear();
     _communities.clear();
@@ -565,16 +566,61 @@ class RatschStore extends ChangeNotifier {
   /// tree ([unreadNotes]), red ones for personal messages ([newWallCount]).
   /// Each: 1 for 1–2 unread, 2 for 3–5, 3 for 6 or more. The trunk has room
   /// for 3; with both kinds, each keeps at least one, red first.
-  ({int notes, int personal}) envelopesFor(String treeId) {
+  /// What the tree itself posted (activity suggestions), newest first.
+  final Map<String, List<TreePost>> _treePosts = {};
+
+  List<TreePost> treePostsFor(String treeId) => _treePosts[treeId] ?? const [];
+
+  /// The tree's posts you haven't read yet.
+  int unreadTreePosts(String treeId) =>
+      treePostsFor(treeId).where((p) => !p.read).length;
+
+  /// Loads what your adopted tree posted (`GET /trees/<id>/posts`); the text
+  /// only comes standing at the tree. Throws [ApiException] on failure.
+  Future<void> loadTreePosts(String treeId) async {
+    final t = tree(treeId);
+    if (!hasRemoteWall(t) || adoptedTreeId != treeId) return;
+    final epoch = _userEpoch;
+    final json = await remote!.api.treePosts(t.backendId!, at: userLocation);
+    if (epoch != _userEpoch) return; // for the user before
+    _treePosts[treeId] = [for (final p in json) TreePost.fromJson(treeId, p)];
+    notifyListeners();
+  }
+
+  /// You read [p] at the tree (`POST /tree-posts/<id>/read`); returns it with
+  /// its text. Throws [StateError] away from the tree, [ApiException] if the
+  /// backend refuses.
+  Future<TreePost> readTreePost(TreePost p) async {
+    final t = tree(p.treeId);
+    requireAt(t, 'read what it posted');
+    final json = await remote!.api.readTreePost(p.id, at: userLocation);
+    final read = TreePost.fromJson(p.treeId, json)..read = true;
+    final list = _treePosts[p.treeId];
+    final i = list?.indexWhere((q) => q.id == p.id) ?? -1;
+    if (i >= 0) list![i] = read;
+    notifyListeners();
+    return read;
+  }
+
+  ({int notes, int personal, int tree}) envelopesFor(String treeId) {
     int level(int unread) => switch (unread) {
       0 => 0,
       <= 2 => 1,
       <= 5 => 2,
       _ => 3,
     };
+    // One green envelope while the tree has a post you haven't read
+    final tree = math.min(unreadTreePosts(treeId), 1);
     final notes = level(unreadNotes(treeId));
-    final personal = math.min(level(newWallCount(treeId)), notes > 0 ? 2 : 3);
-    return (notes: math.min(notes, 3 - personal), personal: personal);
+    final personal = math.min(
+      level(newWallCount(treeId)),
+      3 - tree - (notes > 0 ? 1 : 0),
+    );
+    return (
+      notes: math.min(notes, 3 - personal - tree),
+      personal: personal,
+      tree: tree,
+    );
   }
 
   /// Clears the wall's local badge. Nearby alerts have their own receipt.

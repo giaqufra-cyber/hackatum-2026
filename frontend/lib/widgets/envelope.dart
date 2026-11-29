@@ -6,6 +6,7 @@ import '../theme.dart';
 
 /// Notes and messages on a tree look like the envelopes pinned to its 3D
 /// model (backend envelopes.py): cream paper for notes, red for personal
+/// messages, green for what the tree itself posted
 /// messages, kept simple and flat. Closed, they show who they are from;
 /// opened, the letter slides out of its envelope.
 
@@ -29,21 +30,41 @@ class _Paper {
     Colors.white,
   );
 
-  static _Paper of(bool personal) => personal ? red : cream;
+  static const green = _Paper(
+    Color(0xFF5E9E5A),
+    Color(0xFF3F7A3D),
+    Color(0xFF7BB873),
+    Color(0xFFF6EBD3),
+    Colors.white,
+  );
+
+  static _Paper of(EnvelopeKind kind) => switch (kind) {
+    EnvelopeKind.note => cream,
+    EnvelopeKind.personal => red,
+    EnvelopeKind.tree => green,
+  };
 }
+
+/// Who an envelope is from: a neighbour's note for everyone (cream), a
+/// personal message (red), or the tree itself (green).
+enum EnvelopeKind { note, personal, tree }
 
 /// A small closed envelope, as an icon.
 class EnvelopeIcon extends StatelessWidget {
-  const EnvelopeIcon({super.key, this.size = 28, this.personal = false});
+  const EnvelopeIcon({
+    super.key,
+    this.size = 28,
+    this.kind = EnvelopeKind.note,
+  });
 
   /// Width; it is about 0.7 of that high.
   final double size;
-  final bool personal;
+  final EnvelopeKind kind;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size(size, size * 0.7),
-    painter: _EnvelopePainter(_Paper.of(personal), seal: size * 0.14),
+    painter: _EnvelopePainter(_Paper.of(kind), seal: size * 0.14),
   );
 }
 
@@ -88,13 +109,13 @@ class _EnvelopePainter extends CustomPainter {
 }
 
 /// A closed note or message in a list: an envelope with who it is from on
-/// it. [personal] ones are red ("only for you").
+/// it. Personal ones are red ("only for you"), the tree's own green.
 class ClosedEnvelope extends StatelessWidget {
   const ClosedEnvelope({
     super.key,
     required this.title,
     required this.subtitle,
-    this.personal = false,
+    this.kind = EnvelopeKind.note,
     this.onTap,
     this.trailing,
   });
@@ -102,7 +123,7 @@ class ClosedEnvelope extends StatelessWidget {
   /// Written on the envelope, e.g. "From Bob".
   final String title;
   final String subtitle;
-  final bool personal;
+  final EnvelopeKind kind;
 
   /// Null: it can't be opened (now).
   final VoidCallback? onTap;
@@ -112,7 +133,7 @@ class ClosedEnvelope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = _Paper.of(personal);
+    final colors = _Paper.of(kind);
     return Opacity(
       opacity: onTap == null ? 0.75 : 1,
       child: Material(
@@ -136,9 +157,11 @@ class ClosedEnvelope extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (personal)
+                          if (kind != EnvelopeKind.note)
                             Text(
-                              'ONLY FOR YOU',
+                              kind == EnvelopeKind.personal
+                                  ? 'ONLY FOR YOU'
+                                  : 'FROM YOUR TREE',
                               style: TextStyle(
                                 color: colors.ink.withValues(alpha: 0.85),
                                 fontSize: 11,
@@ -235,14 +258,15 @@ class PaperNote extends StatelessWidget {
   }
 }
 
-/// Opens a letter: the paper rises out of its envelope ([personal]: red).
+/// Opens a letter: the paper rises out of its envelope (cream, red or
+/// green, by [kind]).
 /// [footer] goes under it, e.g. what happens now that it is read.
 Future<void> showLetter(
   BuildContext context, {
   required String text,
   String? from,
   String? when,
-  bool personal = false,
+  EnvelopeKind kind = EnvelopeKind.note,
   String? footer,
 }) => showDialog<void>(
   context: context,
@@ -255,7 +279,7 @@ Future<void> showLetter(
       text: text,
       from: from,
       when: when,
-      personal: personal,
+      kind: kind,
       footer: footer,
       onClose: () => Navigator.pop(ctx),
     ),
@@ -267,7 +291,7 @@ class _Letter extends StatelessWidget {
     required this.text,
     required this.from,
     required this.when,
-    required this.personal,
+    required this.kind,
     required this.footer,
     required this.onClose,
   });
@@ -275,7 +299,7 @@ class _Letter extends StatelessWidget {
   final String text;
   final String? from;
   final String? when;
-  final bool personal;
+  final EnvelopeKind kind;
   final String? footer;
   final VoidCallback onClose;
 
@@ -310,9 +334,7 @@ class _Letter extends StatelessWidget {
               child: SizedBox(
                 width: double.infinity,
                 height: 70,
-                child: CustomPaint(
-                  painter: _PocketPainter(_Paper.of(personal)),
-                ),
+                child: CustomPaint(painter: _PocketPainter(_Paper.of(kind))),
               ),
             ),
             if (footer != null)

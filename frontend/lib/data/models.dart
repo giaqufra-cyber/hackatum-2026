@@ -467,6 +467,40 @@ class WallPost {
   final bool locked;
 }
 
+/// Something the tree itself posted for its adopters: an activity several
+/// of them might enjoy together (`GET /trees/<id>/posts`). A green envelope.
+class TreePost {
+  TreePost({
+    required this.id,
+    required this.treeId,
+    required this.text,
+    required this.createdAt,
+    this.locked = false,
+    this.read = false,
+  });
+
+  factory TreePost.fromJson(String treeId, Map<String, dynamic> json) =>
+      TreePost(
+        id: json['id'] as int,
+        treeId: treeId,
+        text: json['content'] as String? ?? '',
+        createdAt: DateTime.parse(json['created_at'] as String),
+        locked: json['locked'] as bool? ?? false,
+        read: json['read'] as bool? ?? false,
+      );
+
+  final int id;
+  final String treeId;
+
+  /// Empty while [locked] (fetched away from the tree).
+  final String text;
+  final DateTime createdAt;
+  final bool locked;
+
+  /// You read it already.
+  bool read;
+}
+
 enum GatheringKind {
   tea('Tea', Icons.emoji_food_beverage_outlined),
   guitar('Guitar', Icons.music_note_outlined),

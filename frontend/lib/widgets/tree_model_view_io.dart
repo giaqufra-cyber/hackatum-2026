@@ -31,6 +31,7 @@ class TreeModelView extends StatefulWidget {
     this.weather,
     this.envelopes = 0,
     this.personal = 0,
+    this.treePosts = 0,
     this.gifts = const [],
     this.mode,
     this.onShown,
@@ -46,6 +47,9 @@ class TreeModelView extends StatefulWidget {
   /// tree, red ones ([personal]) for personal messages; 3 at most together.
   final int envelopes;
   final int personal;
+
+  /// Green ones for the tree's own posts (activity suggestions).
+  final int treePosts;
 
   /// Gifts hanging from the crown, as item names (`brezn`, …), oldest first.
   final List<String> gifts;
@@ -142,6 +146,7 @@ customElements.whenDefined('model-viewer').then(function () {
         old.weather?.modelKey != widget.weather?.modelKey ||
         old.envelopes != widget.envelopes ||
         old.personal != widget.personal ||
+        old.treePosts != widget.treePosts ||
         old.mode != widget.mode ||
         old.gifts.join('+') != widget.gifts.join('+')) {
       _fetch();
@@ -170,6 +175,7 @@ customElements.whenDefined('model-viewer').then(function () {
       widget.weather,
       widget.envelopes,
       widget.personal,
+      widget.treePosts,
       widget.gifts,
       widget.mode,
     ).then(
@@ -239,6 +245,7 @@ customElements.whenDefined('model-viewer').then(function () {
     Weather? w,
     int envelopes,
     int personal,
+    int treePosts,
     List<String> gifts,
     String? mode,
   ) {
@@ -251,6 +258,7 @@ customElements.whenDefined('model-viewer').then(function () {
       ?w?.modelKey,
       if (envelopes > 0) 'mail$envelopes',
       if (personal > 0) 'red$personal',
+      if (treePosts > 0) 'green$treePosts',
       if (gifts.isNotEmpty) gifts.join('+'),
     ].join('-');
     // The app's cache folder on Android/iOS: kept across app starts.
@@ -264,6 +272,7 @@ customElements.whenDefined('model-viewer').then(function () {
         time: w?.time.name,
         envelopes: envelopes,
         personal: personal,
+        treePosts: treePosts,
         gifts: gifts,
         mode: mode,
         etag: etag,

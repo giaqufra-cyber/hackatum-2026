@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
-import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
@@ -43,7 +42,13 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
   _TimeMode _timeMode = _TimeMode.care;
   CareAction _care = CareAction.water;
   ReportType? _report;
-  bool _atTree = false;
+
+  /// The panel opens at the tree; walking away again stops hanging things.
+  bool get _atTree {
+    final store = RatschScope.read(context);
+    return store.inReach(store.tree(widget.treeId));
+  }
+
   bool _photo = false;
 
   // Thing
@@ -225,18 +230,7 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
 
   // Step 1 -------------------------------------------------------------------
 
-  List<Widget> _details(RatschTree t, RatschStore store) => [
-    // Hanging anything needs you at the tree
-    ProximityGate(
-      treeName: t.name,
-      treeLocation: LatLon(t.lat, t.lon),
-      onChanged: (inside) => setState(() => _atTree = inside),
-    ),
-    const SizedBox(height: 12),
-    ..._detailsFor(t, store),
-  ];
-
-  List<Widget> _detailsFor(RatschTree t, RatschStore store) => switch (_tier!) {
+  List<Widget> _details(RatschTree t, RatschStore store) => switch (_tier!) {
     GiftTier.words => [
       _heading(GiftTier.words, 'A few words for the next visitor'),
       _noteField('Dear neighbour …', required: true),
@@ -592,38 +586,55 @@ class _Steps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const labels = ['Choose', 'Details', 'Confirm'];
+    Widget dot(int i) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircleAvatar(
+          radius: 17,
+          backgroundColor: i <= step ? RatschColors.forest : RatschColors.line,
+          child: Text(
+            '${i + 1}',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: i <= step ? Colors.white : RatschColors.muted,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        // Shrinks a little rather than crowd a narrow phone
+        SizedBox(
+          width: 76,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              labels[i],
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: i == step ? FontWeight.w800 : FontWeight.w600,
+                color: i <= step ? RatschColors.ink : RatschColors.muted,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (var i = 0; i < labels.length; i++) ...[
             if (i > 0)
               Expanded(
                 child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 6),
-                  height: 2,
+                  // Level with the middle of the circles
+                  margin: const EdgeInsets.fromLTRB(0, 16, 0, 0),
+                  height: 3,
                   color: i <= step ? RatschColors.forest : RatschColors.line,
                 ),
               ),
-            CircleAvatar(
-              radius: 11,
-              backgroundColor: i <= step
-                  ? RatschColors.forest
-                  : RatschColors.line,
-              child: Text(
-                '${i + 1}',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: i <= step ? Colors.white : RatschColors.muted,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              labels[i],
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
+            dot(i),
           ],
         ],
       ),
@@ -674,7 +685,11 @@ class _TierCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      // Wraps on narrow phones instead of overflowing
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             tier.label,
@@ -683,7 +698,6 @@ class _TierCard extends StatelessWidget {
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          const SizedBox(width: 8),
                           InfoChip(
                             label: tier.price,
                             background: tier.color.withValues(alpha: 0.12),

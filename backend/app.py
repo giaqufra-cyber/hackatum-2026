@@ -14,6 +14,7 @@ import messages
 import notifications
 import tree_chat
 import tree_memory
+import tree_profiles
 import weather
 from auth import current_user
 from db import (PROFILE_PICTURES, Notification, Tree, User, create_tree, db, trees_within,
@@ -42,6 +43,7 @@ app.register_blueprint(messages.bp)
 app.register_blueprint(notifications.bp)
 app.register_blueprint(tree_chat.bp)
 app.register_blueprint(tree_memory.bp)
+app.register_blueprint(tree_profiles.bp)
 app.register_blueprint(weather.bp)
 app.register_blueprint(shops.bp)
 db.init_app(app)
@@ -128,10 +130,12 @@ def get_tree_model(tree_id):
     try:
         envelopes = int(request.args.get("envelopes", 0))  # notes on the tree
         personal = int(request.args.get("personal", 0))  # personal messages (red)
+        tree_posts = int(request.args.get("tree", 0))  # the tree's own posts (green)
     except ValueError:
-        envelopes = personal = -1
-    if envelopes < 0 or personal < 0 or envelopes + personal > MAX_ENVELOPES:
-        abort(400, f"envelopes and personal must be whole numbers, "
+        envelopes = personal = tree_posts = -1
+    if (min(envelopes, personal, tree_posts) < 0
+            or envelopes + personal + tree_posts > MAX_ENVELOPES):
+        abort(400, f"envelopes, personal and tree must be whole numbers, "
                    f"together at most {MAX_ENVELOPES}")
     gifts = [g for g in request.args.get("gifts", "").split(",") if g]  # oldest first
     if len(gifts) > MAX_GIFTS or any(g not in GIFT_ITEMS for g in gifts):
@@ -139,7 +143,8 @@ def get_tree_model(tree_id):
     birds = request.args.get("birds", "true").lower() not in ("false", "0", "no")
     glb = build_stylized_glb(tree, detail, ground, mode=mode, weather=sky,
                              intensity=intensity, time=time, envelopes=envelopes,
-                             personal=personal, gifts=gifts, birds=birds)
+                             personal=personal, tree_posts=tree_posts, gifts=gifts,
+                             birds=birds)
     response = Response(glb, mimetype="model/gltf-binary",
                         headers={"X-Tree-Season": base_season(mode), "X-Tree-Mode": mode})
     response.access_control_expose_headers = ["X-Tree-Season", "X-Tree-Mode", "ETag"]
@@ -222,6 +227,20 @@ def import_csv_command(csv_path):
     """Import/update trees from a TreeML CSV and link .glb models in MODELS_DIR."""
     created, updated, linked = import_csv(csv_path, app.config["MODELS_DIR"])
     print(f"Imported trees: {created} new, {updated} updated, {linked} with a 3D model.")
+
+
+@app.cli.command("suggest-activities")
+@click.option("--force", is_flag=True, help="Ignore the waiting time between suggestions")
+def suggest_activities_command(force):
+    """Let every tree with enough known interests suggest an activity now."""
+    from db import UserProfile
+    posted = 0
+    for (tree_id,) in db.session.query(UserProfile.tree_id).distinct():
+        post = tree_profiles.maybe_suggest(db.session.get(Tree, tree_id), force=force)
+        if post:
+            posted += 1
+            click.echo(f"Tree {tree_id}: {post.content}")
+    click.echo(f"{posted} new suggestions.")
 
 
 @app.cli.command("seed-demo")
