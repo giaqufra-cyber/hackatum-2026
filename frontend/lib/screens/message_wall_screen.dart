@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/envelope.dart';
 import '../widgets/community.dart';
 import '../widgets/more_menu.dart';
 
@@ -188,10 +189,13 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
       post = fresh.first;
     }
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => _OpenedMessage(post: post, now: store.now),
+    await showLetter(
+      context,
+      text: post.text,
+      from: post.author,
+      when: timeAgo(post.createdAt, store.now),
+      personal: true,
+      footer: 'Once you close it, it lets go of the tree.',
     );
     try {
       await store.readWallPost(post);
@@ -349,7 +353,7 @@ class _MessageWallScreenState extends State<MessageWallScreen> {
                             ? () => _delete(store, p)
                             : null,
                       ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 14),
                   ],
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -739,104 +743,13 @@ class _SealedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: RatschColors.forest,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: here ? onOpen : null,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Avatar(post.author, size: 34),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${post.author} left you a message',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      '${timeAgo(post.createdAt, now)} · '
-                      '${here ? 'tap to read, then it lets go' : 'walk to the tree to read it'}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                here ? Icons.mail_outline : Icons.near_me_outlined,
-                color: RatschColors.gold,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The opened message; closing it lets it go.
-class _OpenedMessage extends StatelessWidget {
-  const _OpenedMessage({required this.post, required this.now});
-  final WallPost post;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Row(
-        children: [
-          Avatar(post.author, size: 30),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  post.author,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  timeAgo(post.createdAt, now),
-                  style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(post.text, style: const TextStyle(fontSize: 16, height: 1.4)),
-          const SizedBox(height: 14),
-          Text(
-            'Once you close it, it lets go of the tree.',
-            style: TextStyle(fontSize: 14, color: RatschColors.muted),
-          ),
-        ],
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
+    return ClosedEnvelope(
+      personal: true,
+      title: '${post.author} left you a message',
+      subtitle:
+          '${timeAgo(post.createdAt, now)} · '
+          '${here ? 'tap to read, then it lets go' : 'walk to the tree to read it'}',
+      onTap: here ? onOpen : null,
     );
   }
 }

@@ -9,6 +9,7 @@ from flask import Flask, Response, abort, request, send_from_directory
 import admin
 import auth
 import gifts
+import shops
 import messages
 import notifications
 import tree_chat
@@ -42,6 +43,7 @@ app.register_blueprint(notifications.bp)
 app.register_blueprint(tree_chat.bp)
 app.register_blueprint(tree_memory.bp)
 app.register_blueprint(weather.bp)
+app.register_blueprint(shops.bp)
 db.init_app(app)
 # Every route requires a valid token unless decorated with @auth.public
 app.before_request(auth.require_login)
@@ -222,6 +224,19 @@ def import_csv_command(csv_path):
     print(f"Imported trees: {created} new, {updated} updated, {linked} with a 3D model.")
 
 
+@app.cli.command("seed-demo")
+@click.option("--reset", is_flag=True, help="Remove the demo users and their content first")
+def seed_demo_command(reset):
+    """Add demo users in Garching and the city centre, with gifts and messages."""
+    import seed_demo
+    if seed_demo.seeded():
+        if not reset:
+            click.echo("Demo data is already there (use --reset to add it again).")
+            return
+        seed_demo.reset()
+    click.echo("Added " + seed_demo.seed())
+
+
 @app.cli.command("link-models")
 def link_models_command():
     """Rescan MODELS_DIR: link new .glb files to their trees and clear missing ones."""
@@ -262,7 +277,7 @@ def export_cute_command(out_dir, detail, ground, modes):
 @click.argument("username")
 def make_admin_command(username):
     """Give a user admin rights, creating the user (with a password prompt) if needed."""
-    user = User.query.filter_by(username=username).first()
+    user = User.by_name(username)
     if user is None:
         user = User(username=username)
         user.set_password(click.prompt("Password", hide_input=True, confirmation_prompt=True))

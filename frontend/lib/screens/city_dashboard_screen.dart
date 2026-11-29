@@ -109,7 +109,7 @@ class CityDashboardScreen extends StatelessWidget {
                   child: Text(
                     'of ${_fmt(store.trees.length)} trees have no bakery, café or kiosk '
                     'within 300 m yet — our sales pipeline. ${store.shops.length} '
-                    'partner shops in the Maxvorstadt pilot.',
+                    'partner shops across Munich and Garching.',
                     style: const TextStyle(fontSize: 13.5),
                   ),
                 ),

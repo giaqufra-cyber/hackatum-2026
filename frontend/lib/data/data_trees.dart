@@ -17,6 +17,7 @@ class DataTree {
     this.crownDiameterM,
     this.hasModel = false,
     this.adopterCount = 0,
+    this.activity = 0,
     this.introduction,
   });
 
@@ -35,6 +36,7 @@ class DataTree {
       crownDiameterM: (json['crown_diameter_max'] as num?)?.toDouble(),
       hasModel: json['has_model'] as bool? ?? false,
       adopterCount: json['adopter_count'] as int? ?? 0,
+      activity: json['activity'] as int? ?? 0,
       introduction: json['introduction'] as String?,
     );
   }
@@ -54,6 +56,9 @@ class DataTree {
 
   /// How many users adopted this tree.
   final int adopterCount;
+
+  /// Gifts, notes, care actions and messages ever left at this tree.
+  final int activity;
 
   /// A few sentences in which the tree introduces itself.
   final String? introduction;

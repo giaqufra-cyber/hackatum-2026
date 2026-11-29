@@ -69,6 +69,12 @@ class User(db.Model):
     notifications = db.relationship("Notification", foreign_keys="Notification.user_id", back_populates="recipient", cascade="all, delete-orphan")
     acted_notifications = db.relationship("Notification", foreign_keys="Notification.actor_id", back_populates="actor", cascade="all, delete-orphan")
 
+    @classmethod
+    def by_name(cls, username):
+        """The user called `username`, ignoring upper/lower case ("alice"
+        finds "Alice"), or None."""
+        return cls.query.filter(db.func.lower(cls.username) == username.strip().lower()).first()
+
     def set_password(self, password):
         # pbkdf2 instead of werkzeug's default scrypt, which macOS system Python lacks
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")
@@ -149,6 +155,7 @@ class Tree(db.Model):
             "owner_id": self.owner_id,
             "has_model": self.model_path is not None,
             "adopter_count": self.adopter_count,
+            "activity": self.activity,
             **{f: _finite(getattr(self, f)) for f in MEASUREMENT_FIELDS},
         }
         if include_profile:
@@ -440,6 +447,16 @@ def _finite(value):
     if isinstance(value, dict):
         return {k: _finite(v) for k, v in value.items()}
     return value
+
+
+# How much has happened at a tree: everything ever hung there (gifts, notes,
+# care actions, also taken ones) and the messages its adopters left. The map
+# shows trees differently by it. Defined here, after Gift and Message.
+Tree.activity = db.column_property(
+    db.select(db.func.count(Gift.id)).where(Gift.tree_id == Tree.id)
+    .correlate_except(Gift).scalar_subquery()
+    + db.select(db.func.count(Message.id)).where(Message.tree_id == Tree.id)
+    .correlate_except(Message).scalar_subquery())
 
 
 def haversine_m(lat1, lon1, lat2, lon2):

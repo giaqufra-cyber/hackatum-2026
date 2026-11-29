@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
+import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
@@ -32,6 +33,17 @@ class _MerchantScreenState extends State<MerchantScreen> {
   void dispose() {
     _code.dispose();
     super.dispose();
+  }
+
+  /// The shops nearest to you (there are hundreds), and the one picked.
+  List<PartnerShop> _nearby(RatschStore store) {
+    final u = store.userLocation;
+    double d(PartnerShop s) => haversineM(u.lat, u.lon, s.lat, s.lon);
+    final near = (store.shops.toList()..sort((a, b) => d(a).compareTo(d(b))))
+        .take(30)
+        .toList();
+    if (!near.any((s) => s.id == _shopId)) near.insert(0, store.shop(_shopId));
+    return near;
   }
 
   /// Logged in: this week's things hung at the shop, from the backend.
@@ -113,7 +125,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
               ),
             ),
             items: [
-              for (final s in store.shops)
+              for (final s in _nearby(store))
                 DropdownMenuItem(
                   value: s.id,
                   child: Text(s.name, overflow: TextOverflow.ellipsis),

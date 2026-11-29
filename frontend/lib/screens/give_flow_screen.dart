@@ -387,12 +387,12 @@ class _GiveFlowScreenState extends State<GiveFlowScreen> {
     padding: const EdgeInsets.only(bottom: 12),
     child: Row(
       children: [
-        Icon(tier.icon, color: tier.color),
+        Icon(tier.icon, color: tier.color, size: 28),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
           ),
         ),
       ],

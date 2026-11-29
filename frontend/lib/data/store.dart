@@ -116,6 +116,39 @@ class RatschStore extends ChangeNotifier {
   RatschTree tree(String id) => _byId[id]!;
   PartnerShop shop(String id) => _shopById[id]!;
 
+  /// Loads the partner shops around Munich (`GET /shops`), on top of the
+  /// pilot shops, and gives every tree loaded so far the ones near it.
+  Future<void> loadShops() async {
+    final api = remote?.api;
+    if (api == null || api.token == null) return;
+    final json = await api.shops();
+    var added = false;
+    for (final row in json) {
+      final s = PartnerShop.fromJson(row);
+      if (s == null || _shopById.containsKey(s.id)) continue;
+      shops.add(s);
+      _shopById[s.id] = s;
+      added = true;
+    }
+    if (!added) return;
+    for (final t in _remoteTrees.values) {
+      _assignShops(t);
+    }
+    notifyListeners();
+  }
+
+  /// [t]'s partner shops: the ones within [partnerRadiusM], nearest first.
+  void _assignShops(RatschTree t) {
+    double d(PartnerShop s) => haversineM(t.lat, t.lon, s.lat, s.lon);
+    t.shopIds
+      ..clear()
+      ..addAll(
+        (shops.where((s) => d(s) <= partnerRadiusM).toList()
+              ..sort((a, b) => d(a).compareTo(d(b))))
+            .map((s) => s.id),
+      );
+  }
+
   List<PartnerShop> shopsFor(RatschTree t) => [
     for (final id in t.shopIds) _shopById[id]!,
   ];
@@ -279,12 +312,15 @@ class RatschStore extends ChangeNotifier {
     ];
   }
 
-  /// 0 = quiet, 1 = some, 2 = active, 3 = lit up.
+  /// 0 = quiet, 1 = some, 2 = active, 3 = lit up: by the ornaments
+  /// (gifts) on the tree, or for backend trees what the backend counts
+  /// ([RatschTree.activity], also for trees whose gifts aren't loaded).
   int activityLevel(RatschTree t) {
     final o = ornaments(t);
-    if (o >= lightUpThreshold) return 3;
-    if (o >= 5) return 2;
-    if (o >= 1) return 1;
+    final a = t.activity;
+    if (o >= lightUpThreshold || a >= 8) return 3;
+    if (o >= 5 || a >= 4) return 2;
+    if (o >= 1 || a >= 1) return 1;
     return 0;
   }
 
@@ -692,7 +728,7 @@ class RatschStore extends ChangeNotifier {
         north: north,
         east: east,
       ))
-        _remoteTrees[d.id] ??= _fromData(d),
+        (_remoteTrees[d.id] ??= _fromData(d))..activity = d.activity,
     ];
   }
 
@@ -717,12 +753,9 @@ class RatschStore extends ChangeNotifier {
       backendId: d.id,
       hasModel: d.hasModel,
       introduction: d.introduction,
+      activity: d.activity,
     );
-    for (final s in shops) {
-      if (haversineM(t.lat, t.lon, s.lat, s.lon) <= partnerRadiusM) {
-        t.shopIds.add(s.id);
-      }
-    }
+    _assignShops(t);
     _byId[t.id] = t;
     return t;
   }

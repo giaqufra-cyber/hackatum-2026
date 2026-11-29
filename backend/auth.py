@@ -80,7 +80,7 @@ def register():
     username, password = _credentials()
     if len(password) < 8:
         abort(400, "Password must be at least 8 characters")
-    if User.query.filter_by(username=username).first():
+    if User.by_name(username):  # also when only upper/lower case differ
         abort(409, "Username already taken")
     user = User(username=username)
     user.set_password(password)
@@ -93,7 +93,7 @@ def register():
 @public
 def login():
     username, password = _credentials()
-    user = User.query.filter_by(username=username).first()
+    user = User.by_name(username)
     if user is None or not user.check_password(password):
         abort(401, "Invalid username or password")
     return {"token": issue_token(user), "user": user.to_dict()}

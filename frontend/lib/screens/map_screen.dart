@@ -274,9 +274,7 @@ class _TreePreview extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          inReach
-                              ? "You're at this Tree"
-                              : 'Your nearest Tree',
+                          inReach ? "You're at this Tree" : 'Your nearest Tree',
                           style: TextStyle(
                             fontSize: 13.5,
                             color: RatschColors.muted,

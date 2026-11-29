@@ -9,6 +9,7 @@ import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/envelope.dart';
 import '../widgets/community.dart';
 import '../widgets/more_menu.dart';
 import '../widgets/tree_chat.dart';
@@ -702,7 +703,7 @@ class _HangingStripState extends State<_HangingStrip> {
       children: [
         Text(
           'Hanging on ${tree.name}',
-          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 6),
         // Horizontally scrollable; mouse/trackpad drag enabled too, since the
@@ -755,10 +756,10 @@ class _HangingStripState extends State<_HangingStrip> {
                                   color: color.withValues(alpha: 0.3),
                                 ),
                               ),
-                              child: Icon(
-                                g.item?.icon ?? g.tier.icon,
-                                color: color,
-                              ),
+                              // Notes look like the envelopes on the tree
+                              child: isNote
+                                  ? const EnvelopeIcon(size: 32)
+                                  : Icon(g.item!.icon, color: color),
                             ),
                           ),
                         ),

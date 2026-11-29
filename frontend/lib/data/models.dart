@@ -97,6 +97,25 @@ class PartnerShop {
     required this.items,
   });
 
+  /// A shop from `GET /shops`; null for a kind or item this app doesn't know.
+  static PartnerShop? fromJson(Map<String, dynamic> json) {
+    final kind = ShopKind.values.asNameMap()[json['kind']];
+    final names = ThingItem.values.asNameMap();
+    final items = [
+      for (final i in json['items'] as List<dynamic>? ?? const []) ?names[i],
+    ];
+    if (kind == null || items.isEmpty) return null;
+    return PartnerShop(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      kind: kind,
+      address: json['address'] as String? ?? '',
+      lat: (json['lat'] as num).toDouble(),
+      lon: (json['lon'] as num).toDouble(),
+      items: items,
+    );
+  }
+
   final String id;
   final String name;
   final ShopKind kind;
@@ -182,6 +201,7 @@ class RatschTree {
     this.backendId,
     this.hasModel = false,
     this.introduction,
+    this.activity = 0,
   });
 
   /// The app's key for the tree: `T-<backendId>` for a backend tree (made
@@ -204,6 +224,11 @@ class RatschTree {
 
   /// A few sentences in which the tree introduces itself (from the backend).
   final String? introduction;
+
+  /// Backend trees: gifts, notes, care actions and messages ever left there
+  /// (`activity` from `GET /trees`), so the map can show how lively a tree is
+  /// without loading its gifts.
+  int activity;
   String name;
   String species;
   String latin;

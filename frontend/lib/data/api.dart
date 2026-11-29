@@ -350,6 +350,12 @@ class ApiClient {
         body: {'code': code, 'shop_id': shopId},
       ) as Map<String, dynamic>;
 
+  /// `GET /shops` → the partner shops around Munich (and in Garching).
+  Future<List<Map<String, dynamic>>> shops() async {
+    final json = await _send('GET', '/shops') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>();
+  }
+
   /// `GET /shops/<id>/gifts` → things hung at that shop in the last 7 days.
   Future<List<Map<String, dynamic>>> shopGifts(String shopId) async {
     final json = await _send(

@@ -3,12 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
-import '../data/geo.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/proximity.dart';
+import '../widgets/envelope.dart';
 import '../widgets/tree_illustration.dart';
 import 'give_flow_screen.dart';
 
@@ -23,7 +22,6 @@ class TakeFlowScreen extends StatefulWidget {
 }
 
 class _TakeFlowScreenState extends State<TakeFlowScreen> {
-  bool _atTree = false;
   String? _giftId;
   Claim? _claim;
 
@@ -42,39 +40,15 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
       return;
     }
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('A note from ${g.author}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '“$text”',
-              style: const TextStyle(
-                fontSize: 16,
-                height: 1.4,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              g.noteOpen
-                  ? 'This note is pinned: it stays on the tree.'
-                  : 'Now that you read it, it is gone from the tree for you. '
-                        'Your neighbours can still find it.',
-              style: TextStyle(fontSize: 14, color: RatschColors.muted),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+    await showLetter(
+      context,
+      text: text,
+      from: g.author,
+      when: timeAgo(g.createdAt, store.now),
+      footer: g.noteOpen
+          ? 'This note is pinned: it stays on the tree.'
+          : 'Now that you read it, it is gone from the tree for you. '
+                'Your neighbours can still find it.',
     );
   }
 
@@ -140,37 +114,20 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
     final hanging = store.hangingFor(t.id);
     final notes = store.notesFor(t.id);
     final adopted = store.canTakeFrom(t.id);
-    final canTake = adopted && _atTree;
+    // The page opens at the tree; walking away again stops taking and reading
+    final here = store.inReach(t);
+    final canTake = adopted && here;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        Text(
-          'Hanging gifts are for the people who adopted this tree. No '
-          'questions asked, no proof of need. One per person per week.',
-          style: TextStyle(fontSize: 14, color: RatschColors.muted),
-        ),
-        const SizedBox(height: 12),
         if (!adopted) ...[
           Panel(
             color: RatschColors.soft(const Color(0xFFFBEBD3)),
             borderColor: RatschColors.soft(const Color(0xFFF0D3A6)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Adopt ${t.name} first',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: RatschColors.warn,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Only people who adopted this tree can take its gifts and '
-                  'read its notes. You can still hang a gift for them!',
-                  style: TextStyle(fontSize: 13.5),
-                ),
-              ],
+            child: Text(
+              'Only people who adopted ${t.name} can take its gifts and read '
+              'its notes.',
+              style: TextStyle(fontSize: 14, color: RatschColors.warn),
             ),
           ),
           const SizedBox(height: 12),
@@ -213,13 +170,12 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             ),
           ),
         ] else ...[
-          ProximityGate(
-            treeName: t.name,
-            treeLocation: LatLon(t.lat, t.lon),
-            onChanged: (inside) => setState(() => _atTree = inside),
-          ),
-          const SizedBox(height: 16),
           SectionHeader('Hanging on ${t.name}', icon: Icons.redeem),
+          const SizedBox(height: 2),
+          Text(
+            'Take one per week, no questions asked.',
+            style: TextStyle(fontSize: 14, color: RatschColors.muted),
+          ),
           const SizedBox(height: 8),
           if (hanging.isEmpty)
             Text(
@@ -251,9 +207,9 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             label: Text(
               !adopted
                   ? 'Adopt this tree first'
-                  : _atTree
+                  : here
                   ? 'Take it & read the note'
-                  : 'Get within ${RatschStore.proximityM.round()} m first',
+                  : 'Walk back to ${t.name}',
             ),
             style: pillButton(background: GiftTier.thing.color),
           ),
@@ -261,11 +217,9 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
         if (notes.isNotEmpty) ...[
           const SizedBox(height: 24),
           SectionHeader('Notes on ${t.name}', icon: GiftTier.words.icon),
-          const SizedBox(height: 8),
+          const SizedBox(height: 2),
           Text(
-            'You read each note once, then it is gone for you. Your '
-            'neighbours still find it until they read it too. Pinned notes '
-            'stay.',
+            'Each note can be read once; pinned ones stay.',
             style: TextStyle(fontSize: 14, color: RatschColors.muted),
           ),
           const SizedBox(height: 8),
@@ -273,10 +227,10 @@ class _TakeFlowScreenState extends State<TakeFlowScreen> {
             _NoteCard(
               gift: g,
               now: store.now,
-              onRead: adopted && _atTree ? () => _readNote(store, g) : null,
+              onRead: canTake ? () => _readNote(store, g) : null,
               onTogglePin: g.mine ? () => _togglePin(store, g) : null,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
           ],
         ],
       ],
@@ -305,111 +259,42 @@ class _NoteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final open = gift.noteOpen;
-    return Material(
-      color: RatschColors.soft(const Color(0xFFFFF8E6)),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: open ? null : onRead,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: gift.pinned ? RatschColors.forest : RatschColors.sandDark,
+    final when = timeAgo(gift.createdAt, now);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Pinned notes hang open; the others are sealed envelopes
+        if (open)
+          PaperNote(text: gift.note, from: gift.author, when: when)
+        else
+          ClosedEnvelope(
+            title: 'From ${gift.author}',
+            subtitle: onRead == null
+                ? '$when · sealed, adopt this tree to read it'
+                : '$when · tap to open, then it is gone for you',
+            onTap: onRead,
+          ),
+        if (onTogglePin != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onTogglePin,
+              icon: Icon(
+                gift.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                size: 16,
+              ),
+              label: Text(
+                gift.pinned
+                    ? 'Pinned: stays on the tree · unpin'
+                    : 'Pin to the tree',
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: RatschColors.forest,
+                textStyle: const TextStyle(fontSize: 14),
+              ),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Avatar(gift.author, size: 24),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      gift.author,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (gift.pinned)
-                    Padding(
-                      padding: EdgeInsets.only(right: 4),
-                      child: Icon(
-                        Icons.push_pin,
-                        size: 16,
-                        color: RatschColors.forest,
-                      ),
-                    ),
-                  Text(
-                    timeAgo(gift.createdAt, now),
-                    style: TextStyle(fontSize: 13.5, color: RatschColors.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (open)
-                Text(
-                  '“${gift.note}”',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    height: 1.4,
-                    fontStyle: FontStyle.italic,
-                  ),
-                )
-              else
-                Row(
-                  children: [
-                    Icon(
-                      Icons.mail_outline,
-                      size: 18,
-                      color: RatschColors.forest,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        onRead == null
-                            ? 'Sealed. Adopt this tree to read it.'
-                            : 'Tap to read. Then it is gone for you.',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: RatschColors.forest,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              if (onTogglePin != null) ...[
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: onTogglePin,
-                    icon: Icon(
-                      gift.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      gift.pinned
-                          ? 'Pinned: stays on the tree · unpin'
-                          : 'Pin to the tree',
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      foregroundColor: RatschColors.forest,
-                      textStyle: const TextStyle(fontSize: 14),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+      ],
     );
   }
 }

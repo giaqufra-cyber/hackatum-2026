@@ -51,6 +51,8 @@ void connectAuth(AuthStore auth, RatschStore store) {
         .catchError((Object _) {}); // offline: keep the local state
     // The gift you last took (weekly limit, your code).
     if (auth.isSignedIn) store.syncClaims().catchError((Object _) {});
+    // Partner shops all over town, so gifts can be prepaid everywhere
+    if (auth.isSignedIn) store.loadShops().catchError((Object _) {});
     // Profile stats belong to the user: fetch them again for the new one.
     store.clearStats();
   });

@@ -50,7 +50,7 @@ def check_admin():
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        user = User.query.filter_by(username=request.form.get("username", "").strip()).first()
+        user = User.by_name(request.form.get("username", ""))
         if user is None or not user.check_password(request.form.get("password", "")):
             flash("Invalid username or password", "error")
         elif not user.is_admin:
@@ -98,7 +98,7 @@ def create_user():
     password = request.form.get("password", "")
     if not username or len(password) < 8:
         flash("Username and a password of at least 8 characters are required", "error")
-    elif User.query.filter_by(username=username).first():
+    elif User.by_name(username):
         flash(f"Username '{username}' is already taken", "error")
     else:
         user = User(username=username, is_admin=bool(request.form.get("is_admin")))

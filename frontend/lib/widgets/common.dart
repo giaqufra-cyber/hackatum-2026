@@ -171,15 +171,15 @@ class SectionHeader extends StatelessWidget {
     return Row(
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 16, color: RatschColors.forest),
-          const SizedBox(width: 6),
+          Icon(icon, size: 25, color: RatschColors.forest),
+          const SizedBox(width: 8),
         ],
         Expanded(
           child: Text(
             title,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 22,
               fontWeight: FontWeight.w800,
               color: RatschColors.ink,
             ),
@@ -194,7 +194,7 @@ class SectionHeader extends StatelessWidget {
               child: Text(
                 action!,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w700,
                   color: RatschColors.forest,
                 ),

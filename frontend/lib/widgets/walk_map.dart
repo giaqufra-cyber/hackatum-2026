@@ -744,12 +744,20 @@ class _MapPin extends StatelessWidget {
   static const homeColor = Color(0xFFC0504D);
 
   static const _labelH = 21.0;
-  double get size => (inReach ? 34 : (home ? 30 : 24)) * (0.4 + 0.6 * _grown);
+
+  /// Livelier trees ([level]) are drawn a bit bigger.
+  static const _levelScale = [0.85, 1.0, 1.12, 1.25];
+
+  double get size =>
+      (inReach ? 34 : (home ? 30 : 24)) *
+      _levelScale[level] *
+      (0.4 + 0.6 * _grown);
   bool get hasLabel => (inReach || showName) && appear >= 1;
 
   /// A standing tree's height.
   double get treeHeight =>
       (inReach ? 50.0 : (home ? 44.0 : 36.0)) *
+      _levelScale[level] *
       scale.clamp(0.45, 1.5) *
       (0.15 + 0.85 * _grown);
 
@@ -1076,6 +1084,35 @@ class _StandingTreePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
     }
+    if (lit) {
+      // A few golden sparkles around the crown
+      final sparkle = Paint()..color = RatschColors.gold;
+      for (final (dx, dy, k) in const [
+        (-0.95, -0.55, 0.16),
+        (0.9, -0.85, 0.12),
+        (1.0, 0.25, 0.1),
+      ]) {
+        _star(canvas, c + Offset(dx * rx, dy * ry), rx * k, sparkle);
+      }
+    }
+  }
+
+  /// A four-pointed star of radius [r] at [p].
+  static void _star(Canvas canvas, Offset p, double r, Paint paint) {
+    final w = r * 0.28;
+    canvas.drawPath(
+      Path()
+        ..moveTo(p.dx, p.dy - r)
+        ..lineTo(p.dx + w, p.dy - w)
+        ..lineTo(p.dx + r, p.dy)
+        ..lineTo(p.dx + w, p.dy + w)
+        ..lineTo(p.dx, p.dy + r)
+        ..lineTo(p.dx - w, p.dy + w)
+        ..lineTo(p.dx - r, p.dy)
+        ..lineTo(p.dx - w, p.dy - w)
+        ..close(),
+      paint,
+    );
   }
 
   @override
